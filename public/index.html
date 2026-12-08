@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RubyNime — Streaming Anime &amp; Donghua Sub Indo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" defer></script>
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-inner">
+      <a href="#home" class="brand" data-nav="home">
+        <span class="brand-logo">⚡</span>
+        <span class="brand-text">Ruby<span>Nime</span></span>
+      </a>
+
+      <nav class="nav-links" id="navLinks">
+        <button class="nav-btn active" data-tab="home">Beranda</button>
+        <button class="nav-btn" data-tab="latest">Terbaru</button>
+        <button class="nav-btn" data-tab="ongoing">Ongoing</button>
+        <button class="nav-btn" data-tab="popular">Populer</button>
+        <button class="nav-btn" data-tab="completed">Tamat</button>
+        <button class="nav-btn" data-tab="movies">Movie</button>
+        <button class="nav-btn" data-tab="donghua">Donghua</button>
+        <button class="nav-btn" data-tab="schedule">Jadwal</button>
+        <button class="nav-btn" data-tab="genres">Genre</button>
+        <button class="nav-btn" data-tab="library">Favorit</button>
+      </nav>
+
+      <div class="nav-actions">
+        <div class="search-box">
+          <input type="search" id="searchInput" placeholder="Cari anime, donghua..." autocomplete="off" />
+          <button id="searchBtn" aria-label="Cari">🔍</button>
+          <div class="suggest-dropdown hidden" id="suggestDropdown"></div>
+        </div>
+        <button class="icon-btn" id="apiKeyBtn" title="Pengaturan API Key">🔑</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- API Key Alert Banner -->
+    <div id="apiKeyBanner" class="api-banner hidden">
+      <div>
+        <strong>🔑 API Key OmnifyAnime belum diatur.</strong>
+        <span>Daftar gratis lewat Telegram <a href="https://t.me/omnifylabs1_bot" target="_blank" rel="noopener">@omnifylabs1_bot</a> lalu masukkan key-nya di sini agar katalog anime langsung muncul.</span>
+      </div>
+      <button class="btn btn-primary btn-sm" id="bannerOpenKeyModal">Masukkan API Key</button>
+    </div>
+
+    <!-- Home / Catalog View -->
+    <section id="catalogView">
+      <!-- Hero Spotlight (Home only) -->
+      <div id="heroSection" class="hero hidden"></div>
+
+      <!-- Filter / Sub-controls -->
+      <div id="subControls" class="sub-controls hidden"></div>
+
+      <!-- Section Header -->
+      <div class="section-header">
+        <h2 id="sectionTitle">Anime Terbaru</h2>
+        <div id="paginationTop" class="pagination-mini"></div>
+      </div>
+
+      <!-- Anime Grid -->
+      <div id="animeGrid" class="anime-grid"></div>
+
+      <!-- Pagination Bottom -->
+      <div id="paginationBottom" class="pagination"></div>
+    </section>
+
+    <!-- Detail View -->
+    <section id="detailView" class="hidden"></section>
+
+    <!-- Watch / Player View -->
+    <section id="watchView" class="hidden"></section>
+  </main>
+
+  <!-- API Key Modal -->
+  <div id="apiKeyModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>🔑 Pengaturan OmnifyAnime API Key</h3>
+        <button class="icon-btn" id="closeKeyModal">✕</button>
+      </div>
+      <p class="modal-desc">
+        API <code>anime.omnifylabs.sbs</code> membutuhkan <code>X-API-Key</code>. Kamu bisa mendapatkannya dari bot Telegram
+        <a href="https://t.me/omnifylabs1_bot" target="_blank" rel="noopener">@omnifylabs1_bot</a>.
+        Key disimpan lokal di browser kamu (atau set <code>OMNIFY_API_KEY</code> di file <code>.env</code> server).
+      </p>
+      <form id="apiKeyForm">
+        <label for="apiKeyInput">API Key</label>
+        <input type="text" id="apiKeyInput" placeholder="Masukkan X-API-Key kamu..." required />
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" id="clearKeyBtn">Hapus Key</button>
+          <button type="submit" class="btn btn-primary">Simpan &amp; Muat Ulang</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <p>RubyNime &bull; Powered by <a href="https://anime.omnifylabs.sbs" target="_blank" rel="noopener">OmnifyAnime API</a></p>
+  </footer>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
