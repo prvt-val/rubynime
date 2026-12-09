@@ -3,19 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RubyNime — Streaming Anime &amp; Donghua Sub Indo</title>
+  <title>VaNime — Streaming Anime &amp; Donghua Sub Indo</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=7" />
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" defer></script>
 </head>
 <body>
   <header class="navbar">
     <div class="nav-inner">
       <a href="#home" class="brand" data-nav="home">
-        <span class="brand-logo">⚡</span>
-        <span class="brand-text">Ruby<span>Nime</span></span>
+        <span class="brand-logo" aria-hidden="true">
+          <svg class="svg-icon" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M13 2L4 14h7l-1 8 10-12h-7l0-8z" />
+          </svg>
+        </span>
+        <span class="brand-text">Va<span>Nime</span></span>
       </a>
 
       <nav class="nav-links" id="navLinks">
@@ -29,24 +33,62 @@
         <button class="nav-btn" data-tab="schedule">Jadwal</button>
         <button class="nav-btn" data-tab="genres">Genre</button>
         <button class="nav-btn" data-tab="library">Favorit</button>
+        <button class="nav-btn" data-tab="music">Musik</button>
+        <button class="nav-btn" data-tab="leaderboard">Peringkat</button>
+        <button class="nav-btn" data-tab="profile">Profil</button>
       </nav>
 
       <div class="nav-actions">
         <div class="search-box">
           <input type="search" id="searchInput" placeholder="Cari anime, donghua..." autocomplete="off" />
-          <button id="searchBtn" aria-label="Cari">🔍</button>
+          <button id="searchBtn" aria-label="Cari">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.35-4.35" />
+            </svg>
+          </button>
           <div class="suggest-dropdown hidden" id="suggestDropdown"></div>
         </div>
-        <button class="icon-btn" id="apiKeyBtn" title="Pengaturan API Key">🔑</button>
+        <button class="nav-level-pill" id="navProfilePill" title="Buka Profil &amp; Level">
+          <span class="pill-lv" id="navPillLv">LV 1</span>
+          <span class="pill-name" id="navPillName">Nakama</span>
+        </button>
+        <button class="icon-btn" id="adminNavBtn" title="Panel Admin" aria-label="Panel Admin">
+          <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="square" stroke-linejoin="miter">
+            <path d="M12 2l8 4v6c0 5.25-3.4 9.74-8 11-4.6-1.26-8-5.75-8-11V6l8-4z" />
+            <path d="M9 12l2 2 4-4" />
+          </svg>
+        </button>
+        <button class="icon-btn" id="apiKeyBtn" title="Pengaturan API Key" aria-label="Pengaturan API Key">
+          <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="square" stroke-linejoin="miter">
+            <circle cx="7.5" cy="15.5" r="4.5" />
+            <path d="M11.5 11.5L21 2" />
+            <path d="M18 5l3 3" />
+            <path d="M15 8l2 2" />
+          </svg>
+        </button>
       </div>
     </div>
   </header>
 
   <main class="container">
+    <!-- Global Announcement Banner -->
+    <div id="announcementBanner" class="announcement-banner hidden">
+      <span class="announcement-tag">INFO</span>
+      <span id="announcementText"></span>
+    </div>
+
     <!-- API Key Alert Banner -->
     <div id="apiKeyBanner" class="api-banner hidden">
-      <div>
-        <strong>🔑 API Key OmnifyAnime belum diatur.</strong>
+      <div class="api-banner-text">
+        <strong>
+          <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="square" stroke-linejoin="miter">
+            <circle cx="7.5" cy="15.5" r="4.5" />
+            <path d="M11.5 11.5L21 2" />
+            <path d="M18 5l3 3" />
+          </svg>
+          API Key OmnifyAnime belum diatur.
+        </strong>
         <span>Daftar gratis lewat Telegram <a href="https://t.me/omnifylabs1_bot" target="_blank" rel="noopener">@omnifylabs1_bot</a> lalu masukkan key-nya di sini agar katalog anime langsung muncul.</span>
       </div>
       <button class="btn btn-primary btn-sm" id="bannerOpenKeyModal">Masukkan API Key</button>
@@ -78,15 +120,42 @@
 
     <!-- Watch / Player View -->
     <section id="watchView" class="hidden"></section>
+
+    <!-- Leaderboard View -->
+    <section id="leaderboardView" class="hidden"></section>
+
+    <!-- Profile View -->
+    <section id="profileView" class="hidden"></section>
+
+    <!-- Admin View -->
+    <section id="adminView" class="hidden"></section>
+
+    <!-- Music View (Spotify Scraper) -->
+    <section id="musicView" class="hidden"></section>
   </main>
+
+  <div id="miniMusicBar" class="mini-music-bar hidden" aria-live="polite"></div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <!-- API Key Modal -->
   <div id="apiKeyModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" id="modalBackdrop"></div>
     <div class="modal-card">
       <div class="modal-header">
-        <h3>🔑 Pengaturan OmnifyAnime API Key</h3>
-        <button class="icon-btn" id="closeKeyModal">✕</button>
+        <h3>
+          <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="square" stroke-linejoin="miter">
+            <circle cx="7.5" cy="15.5" r="4.5" />
+            <path d="M11.5 11.5L21 2" />
+            <path d="M18 5l3 3" />
+          </svg>
+          Pengaturan OmnifyAnime API Key
+        </h3>
+        <button class="icon-btn" id="closeKeyModal" aria-label="Tutup">
+          <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <path d="M18 6L6 18M6 6l12 12" />
+          </svg>
+        </button>
       </div>
       <p class="modal-desc">
         API <code>anime.omnifylabs.sbs</code> membutuhkan <code>X-API-Key</code>. Kamu bisa mendapatkannya dari bot Telegram
@@ -105,9 +174,9 @@
   </div>
 
   <footer class="footer">
-    <p>RubyNime &bull; Powered by <a href="https://anime.omnifylabs.sbs" target="_blank" rel="noopener">OmnifyAnime API</a></p>
+    <p><strong>VaNime</strong> &bull; Powered by <a href="https://anime.omnifylabs.sbs" target="_blank" rel="noopener">OmnifyAnime API</a> &bull; <button type="button" class="footer-admin-link" id="footerAdminBtn">Admin Panel</button></p>
   </footer>
 
-  <script src="/app.js" type="module"></script>
+  <script src="/app.js?v=6" type="module"></script>
 </body>
 </html>
