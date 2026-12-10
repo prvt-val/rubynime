@@ -1,0 +1,456 @@
+import fs from "node:fs";
+import config from "../config.valen";
+import plugins, { kirimFooter } from "../valen.valen";
+
+const RESULT_MARKER = "__WA_TEST_RESULT__";
+const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
+
+function readStdin() {
+  return new Promise((resolve) => {
+    let data = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => {
+      data += chunk;
+    });
+    process.stdin.on("end", () => resolve(data));
+    setTimeout(() => resolve(data), 400);
+  });
+}
+
+function serializeMedia(val, defaultMime) {
+  if (!val) return null;
+  if (typeof val === "string") {
+    return { kind: "url", url: val, mimetype: defaultMime };
+  }
+  if (Buffer.isBuffer(val)) {
+    if (val.length > MAX_MEDIA_BYTES) {
+      return { kind: "too_large", size: val.length, mimetype: defaultMime };
+    }
+    return {
+      kind: "dataUrl",
+      size: val.length,
+      mimetype: defaultMime,
+      dataUrl: `data:${defaultMime};base64,${val.toString("base64")}`
+    };
+  }
+  if (val && typeof val === "object") {
+    if (typeof val.url === "string") {
+      return { kind: "url", url: val.url, mimetype: defaultMime };
+    }
+    if (Buffer.isBuffer(val.data)) {
+      return serializeMedia(val.data, defaultMime);
+    }
+  }
+  return null;
+}
+
+function extractButtons(content) {
+  const buttons = [];
+  if (Array.isArray(content?.buttons)) {
+    for (const b of content.buttons) {
+      const label = b?.buttonText?.displayText || b?.text || b?.buttonId;
+      if (label) buttons.push(String(label));
+    }
+  }
+  const interactive = content?.interactiveMessage;
+  if (interactive?.nativeFlowMessage?.buttons) {
+    for (const b of interactive.nativeFlowMessage.buttons) {
+      try {
+        const parsed = JSON.parse(b.buttonParamsJson || "{}");
+        const label = parsed.display_text || parsed.title || b.name;
+        if (label) buttons.push(String(label));
+      } catch {
+        if (b?.name) buttons.push(String(b.name));
+      }
+    }
+  }
+  return buttons;
+}
+
+function formatMessageContent(content = {}) {
+  if (content.react) {
+    return {
+      type: "react",
+      emoji: String(content.react.text || "")
+    };
+  }
+  if (content.delete) {
+    return { type: "delete", text: "Pesan dihapus" };
+  }
+
+  const buttons = extractButtons(content);
+  const interactive = content.interactiveMessage;
+  const interactiveText =
+    interactive?.body?.text ||
+    interactive?.header?.title ||
+    "";
+  const interactiveFooter = interactive?.footer?.text || "";
+
+  if (content.image) {
+    return {
+      type: "image",
+      caption: String(content.caption || ""),
+      media: serializeMedia(content.image, content.mimetype || "image/jpeg"),
+      buttons
+    };
+  }
+  if (content.sticker) {
+    return {
+      type: "sticker",
+      media: serializeMedia(content.sticker, "image/webp"),
+      buttons
+    };
+  }
+  if (content.video) {
+    return {
+      type: "video",
+      caption: String(content.caption || ""),
+      ptv: Boolean(content.ptv),
+      media: serializeMedia(content.video, content.mimetype || "video/mp4"),
+      buttons
+    };
+  }
+  if (content.audio) {
+    return {
+      type: "audio",
+      ptt: Boolean(content.ptt),
+      media: serializeMedia(content.audio, content.mimetype || "audio/mpeg"),
+      buttons
+    };
+  }
+  if (content.document) {
+    return {
+      type: "document",
+      fileName: String(content.fileName || "file"),
+      mimetype: String(content.mimetype || "application/octet-stream"),
+      caption: String(content.caption || ""),
+      media: serializeMedia(content.document, content.mimetype || "application/octet-stream")
+    };
+  }
+  if (content.contacts?.contacts?.length) {
+    return {
+      type: "contact",
+      contacts: content.contacts.contacts.map((c) => ({
+        displayName: String(c.displayName || "Kontak"),
+        vcard: String(c.vcard || "")
+      }))
+    };
+  }
+  if (interactive) {
+    return {
+      type: "interactive",
+      text: String(interactiveText),
+      footer: String(interactiveFooter),
+      buttons
+    };
+  }
+  return {
+    type: "text",
+    text: String(content.text || content.caption || ""),
+    buttons
+  };
+}
+
+function unwrapProtoMsg(msg) {
+  let cur = msg;
+  for (let i = 0; i < 6; i++) {
+    const next =
+      cur?.viewOnceMessage?.message ||
+      cur?.viewOnceMessageV2?.message ||
+      cur?.viewOnceMessageV2Extension?.message ||
+      cur?.ephemeralMessage?.message ||
+      cur?.documentWithCaptionMessage?.message;
+    if (!next) break;
+    cur = next;
+  }
+  return cur || {};
+}
+
+function extractRelayMessage(rawMsg) {
+  const m = unwrapProtoMsg(rawMsg);
+  if (m.conversation) {
+    return { type: "text", text: String(m.conversation), buttons: [] };
+  }
+  if (m.extendedTextMessage?.text) {
+    return { type: "text", text: String(m.extendedTextMessage.text), buttons: [] };
+  }
+  if (m.buttonsMessage) {
+    const bm = m.buttonsMessage;
+    const btns = Array.isArray(bm.buttons)
+      ? bm.buttons.map((b) => b?.buttonText?.displayText || b?.buttonId).filter(Boolean)
+      : [];
+    const txt = [bm.contentText || bm.text || "", bm.footerText ? `_${bm.footerText}_` : ""].filter(Boolean).join("\n\n");
+    return {
+      type: "interactive",
+      text: txt || "(Buttons Message)",
+      buttons: btns
+    };
+  }
+  if (m.interactiveMessage) {
+    const im = m.interactiveMessage;
+    const header = im.header?.title || im.header?.subtitle || "";
+    const body = im.body?.text || "";
+    const footer = im.footer?.text || "";
+    const buttons = extractButtons({ interactiveMessage: im });
+    const cards = [];
+    if (Array.isArray(im.carouselMessage?.cards)) {
+      for (const card of im.carouselMessage.cards) {
+        const cTitle = card?.header?.title || "";
+        const cBody = card?.body?.text || "";
+        const cBtns = extractButtons({ interactiveMessage: card });
+        cards.push([cTitle, cBody, cBtns.length ? `[${cBtns.join(" | ")}]` : ""].filter(Boolean).join("\n"));
+      }
+    }
+    const combined = [
+      header ? `*${header}*` : "",
+      body,
+      cards.length ? cards.join("\n\n---\n\n") : "",
+      footer ? `_${footer}_` : ""
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    return {
+      type: "interactive",
+      text: combined || "(Pesan interaktif)",
+      buttons
+    };
+  }
+  if (m.botForwardedMessage?.message) {
+    return extractRelayMessage(m.botForwardedMessage.message);
+  }
+  if (m.richResponseMessage?.submessages?.length) {
+    const texts = m.richResponseMessage.submessages
+      .map((s) => s?.messageText || s?.codeMetadata?.codeBlocks?.map((b) => b.code).join("\n") || "")
+      .filter(Boolean);
+    return { type: "text", text: texts.join("\n\n") || "(Rich Steps)", buttons: [] };
+  }
+  if (m.imageMessage) {
+    return { type: "image", caption: String(m.imageMessage.caption || ""), media: null, buttons: [] };
+  }
+  if (m.videoMessage) {
+    return { type: "video", caption: String(m.videoMessage.caption || ""), media: null, buttons: [] };
+  }
+  const keys = Object.keys(m);
+  return {
+    type: "system",
+    text: keys.length ? `relayMessage (${keys.join(", ")})` : "relayMessage dipanggil"
+  };
+}
+
+function finish(payload) {
+  process.stdout.write(`\n${RESULT_MARKER}${JSON.stringify(payload)}\n`);
+  process.exit(0);
+}
+
+async function main() {
+  const mode = process.argv[2] || "list";
+
+  if (mode === "list") {
+    const list = plugins.map((p) => ({
+      cmd: Array.isArray(p.cmd) ? p.cmd : [String(p.cmd || "")],
+      desk: String(p.desk || ""),
+      kategori: String(p.kategori || "Lainnya"),
+      owner: Boolean(p.owner),
+      group: Boolean(p.group)
+    }));
+    finish({
+      ok: true,
+      botName: String(config.namaBot || "Valen-AI"),
+      prefix: String(config.prefix || "."),
+      totalPlugins: list.length,
+      plugins: list
+    });
+    return;
+  }
+
+  const rawStdin = await readStdin();
+  let input = {};
+  try {
+    input = rawStdin.trim() ? JSON.parse(rawStdin) : {};
+  } catch {
+    finish({ ok: false, error: "Payload input tidak valid." });
+    return;
+  }
+
+  const prefix = String(config.prefix || ".");
+  let rawCmd = String(input.command || "").trim();
+  if (!rawCmd) {
+    finish({ ok: false, error: "Perintah tidak boleh kosong." });
+    return;
+  }
+  if (rawCmd.startsWith(prefix)) {
+    rawCmd = rawCmd.slice(prefix.length).trim();
+  } else if (/^[./!]/.test(rawCmd)) {
+    rawCmd = rawCmd.slice(1).trim();
+  }
+
+  const [perintah, ...args] = rawCmd.split(/\s+/);
+  const cmd = String(perintah || "").toLowerCase();
+  const text = args.join(" ");
+  const plugin = plugins.find((p) => Array.isArray(p.cmd) && p.cmd.includes(cmd));
+
+  if (!plugin) {
+    finish({
+      ok: false,
+      cmd,
+      args,
+      text,
+      error: `Command '${prefix}${cmd}' tidak ditemukan di ${plugins.length} plugin.`
+    });
+    return;
+  }
+
+  const isOwner = input.isOwner !== false;
+  const isGroup = Boolean(input.isGroup);
+  const ownerNum = String((Array.isArray(config.owner) ? config.owner[0] : config.owner) || "6280000000000").replace(/\D/g, "");
+  const senderJid = `${ownerNum}@s.whatsapp.net`;
+  const jid = isGroup ? "120363000000000000@g.us" : senderJid;
+
+  const outputs = [];
+  const logs = [];
+  const origLog = console.log;
+  const origErr = console.error;
+  console.log = (...a) => logs.push(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  console.error = (...a) => logs.push("[ERR] " + a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+
+  const sock = {
+    user: { id: `${ownerNum}:1@s.whatsapp.net`, name: String(config.namaBot || "Valen-AI") },
+    sendMessage: async (targetJid, content) => {
+      const formatted = formatMessageContent(content);
+      outputs.push({ targetJid: String(targetJid || jid), ...formatted });
+      return { key: { id: `TEST_${Date.now()}`, remoteJid: String(targetJid || jid), fromMe: true } };
+    },
+    sendPresenceUpdate: async () => {},
+    readMessages: async () => {},
+    groupMetadata: async (gJid) => ({
+      id: gJid || jid,
+      subject: "Grup Simulasi VaNime",
+      desc: "Simulasi grup untuk testing fitur bot WA",
+      participants: [
+        { id: senderJid, admin: "superadmin" },
+        { id: "6281111111111@s.whatsapp.net", admin: "admin" },
+        { id: "6282222222222@s.whatsapp.net", admin: null }
+      ]
+    }),
+    groupSettingUpdate: async (_gJid, setting) => {
+      outputs.push({ type: "system", text: `groupSettingUpdate -> ${setting}` });
+    },
+    groupInviteCode: async () => "SIMULASI-INVITE-CODE",
+    groupParticipantsUpdate: async (_gJid, parts, action) => {
+      outputs.push({ type: "system", text: `groupParticipantsUpdate(${action}) -> ${[].concat(parts).join(", ")}` });
+    },
+    updateProfileName: async (name) => {
+      outputs.push({ type: "system", text: `updateProfileName -> ${name}` });
+    },
+    updateProfileStatus: async (status) => {
+      outputs.push({ type: "system", text: `updateProfileStatus -> ${status}` });
+    },
+    profilePictureUrl: async () => "",
+    onWhatsApp: async (num) => [{ exists: true, jid: `${String(num).replace(/\D/g, "")}@s.whatsapp.net` }],
+    waUploadToServer: async () => ({
+      mediaUrl: "https://mmg.whatsapp.net/mock-media",
+      directPath: "/mock-media"
+    }),
+    relayMessage: async (targetJid, msg) => {
+      const parsed = extractRelayMessage(msg);
+      outputs.push({ targetJid: String(targetJid || jid), ...parsed });
+    }
+  };
+
+  const m = {
+    key: {
+      id: `WEBTEST_${Date.now()}`,
+      remoteJid: jid,
+      fromMe: false,
+      participant: isGroup ? senderJid : undefined
+    },
+    pushName: isOwner ? "Owner (Admin Web)" : "User Simulasi",
+    message: { conversation: `${prefix}${rawCmd}` }
+  };
+
+  const balas = (t) => kirimFooter(sock, jid, t, m, prefix);
+
+  if (plugin.owner && !isOwner) {
+    console.log = origLog;
+    console.error = origErr;
+    finish({
+      ok: false,
+      cmd,
+      args,
+      text,
+      kategori: plugin.kategori || "Lainnya",
+      desk: plugin.desk || "",
+      rejected: true,
+      error: "Ditolak: Khusus owner (centang 'Simulasi Owner' untuk mengetes)."
+    });
+    return;
+  }
+
+  if (plugin.group && !isGroup) {
+    console.log = origLog;
+    console.error = origErr;
+    finish({
+      ok: false,
+      cmd,
+      args,
+      text,
+      kategori: plugin.kategori || "Lainnya",
+      desk: plugin.desk || "",
+      rejected: true,
+      error: "Ditolak: Khusus di dalam grup (centang 'Simulasi Grup' untuk mengetes)."
+    });
+    return;
+  }
+
+  const startedAt = Date.now();
+  try {
+    await plugin.run({
+      sock,
+      m,
+      jid,
+      args,
+      text,
+      cmd,
+      balas,
+      isOwner,
+      isGroup,
+      pengirim: ownerNum,
+      config,
+      plugins
+    });
+    const durationMs = Date.now() - startedAt;
+    console.log = origLog;
+    console.error = origErr;
+    finish({
+      ok: true,
+      cmd,
+      args,
+      text,
+      kategori: plugin.kategori || "Lainnya",
+      desk: plugin.desk || "",
+      durationMs,
+      outputs,
+      logs: logs.slice(0, 30)
+    });
+  } catch (err) {
+    const durationMs = Date.now() - startedAt;
+    console.log = origLog;
+    console.error = origErr;
+    finish({
+      ok: false,
+      cmd,
+      args,
+      text,
+      kategori: plugin.kategori || "Lainnya",
+      desk: plugin.desk || "",
+      durationMs,
+      outputs,
+      logs: logs.slice(0, 30),
+      error: err?.message || String(err)
+    });
+  }
+}
+
+main().catch((err) => {
+  finish({ ok: false, error: err?.message || String(err) });
+});

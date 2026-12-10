@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=7" />
+  <link rel="stylesheet" href="/styles.css?v=23" />
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" defer></script>
 </head>
 <body>
@@ -22,21 +22,33 @@
         <span class="brand-text">Va<span>Nime</span></span>
       </a>
 
-      <nav class="nav-links" id="navLinks">
-        <button class="nav-btn active" data-tab="home">Beranda</button>
-        <button class="nav-btn" data-tab="latest">Terbaru</button>
-        <button class="nav-btn" data-tab="ongoing">Ongoing</button>
-        <button class="nav-btn" data-tab="popular">Populer</button>
-        <button class="nav-btn" data-tab="completed">Tamat</button>
-        <button class="nav-btn" data-tab="movies">Movie</button>
-        <button class="nav-btn" data-tab="donghua">Donghua</button>
-        <button class="nav-btn" data-tab="schedule">Jadwal</button>
-        <button class="nav-btn" data-tab="genres">Genre</button>
-        <button class="nav-btn" data-tab="library">Favorit</button>
-        <button class="nav-btn" data-tab="music">Musik</button>
-        <button class="nav-btn" data-tab="leaderboard">Peringkat</button>
-        <button class="nav-btn" data-tab="profile">Profil</button>
-      </nav>
+      <div class="nav-links-wrap" id="navLinksWrap">
+        <button type="button" class="nav-scroll-btn nav-scroll-left hidden" id="navScrollLeft" aria-label="Geser menu ke kiri" title="Geser ke kiri">
+          <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="square" stroke-linejoin="miter">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+        <nav class="nav-links" id="navLinks">
+          <button class="nav-btn active" data-tab="home">Beranda</button>
+          <button class="nav-btn" data-tab="latest">Terbaru</button>
+          <button class="nav-btn" data-tab="ongoing">Ongoing</button>
+          <button class="nav-btn" data-tab="popular">Populer</button>
+          <button class="nav-btn" data-tab="completed">Tamat</button>
+          <button class="nav-btn" data-tab="movies">Movie</button>
+          <button class="nav-btn" data-tab="donghua">Donghua</button>
+          <button class="nav-btn" data-tab="schedule">Jadwal</button>
+          <button class="nav-btn" data-tab="genres">Genre</button>
+          <button class="nav-btn" data-tab="library">Favorit</button>
+          <button class="nav-btn" data-tab="music">Musik</button>
+          <button class="nav-btn" data-tab="leaderboard">Peringkat</button>
+          <button class="nav-btn" data-tab="profile">Profil</button>
+        </nav>
+        <button type="button" class="nav-scroll-btn nav-scroll-right hidden" id="navScrollRight" aria-label="Geser menu ke kanan" title="Geser ke kanan">
+          <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="square" stroke-linejoin="miter">
+            <path d="M9 18l6-6-6-6" />
+          </svg>
+        </button>
+      </div>
 
       <div class="nav-actions">
         <div class="search-box">
@@ -177,6 +189,7 @@
     <p><strong>VaNime</strong> &bull; Powered by <a href="https://anime.omnifylabs.sbs" target="_blank" rel="noopener">OmnifyAnime API</a> &bull; <button type="button" class="footer-admin-link" id="footerAdminBtn">Admin Panel</button></p>
   </footer>
 
-  <script src="/app.js?v=6" type="module"></script>
+  <script src="/shield.js?v=23" defer></script>
+  <script src="/app.js?v=24" type="module"></script>
 </body>
 </html>

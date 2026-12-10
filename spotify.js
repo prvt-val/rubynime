@@ -7,8 +7,11 @@ const SPOTIDOWN_ENDPOINT = 'https://spotidown.org/wp-json/test-spotify-downloade
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
 const AUDIO_CACHE_TTL_MS = 15 * 60 * 1000;
 const AUDIO_CACHE_MAX_ITEMS = 8;
+const LYRICS_CACHE_TTL_MS = 30 * 60 * 1000;
+const LYRICS_CACHE_MAX_ITEMS = 100;
 
 const audioCache = new Map();
+const lyricsCache = new Map();
 
 function pruneAudioCache() {
   const now = Date.now();
@@ -829,4 +832,132 @@ export async function resolveSpotifyAudio(input, metaHint = null) {
   }
 
   throw new Error(`Semua sumber audio Spotify gagal (${errors.join(' | ')})`);
+}
+
+function parseLrcLines(lrcText) {
+  if (typeof lrcText !== 'string' || !lrcText.trim()) return [];
+  const lines = [];
+  const tagRegex = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+  for (const rawLine of lrcText.split(/\r?\n/)) {
+    const timestamps = [];
+    let match;
+    tagRegex.lastIndex = 0;
+    while ((match = tagRegex.exec(rawLine)) !== null) {
+      const min = Number(match[1]);
+      const sec = Number(match[2]);
+      const fracRaw = match[3] || '0';
+      const frac = Number(fracRaw.padEnd(3, '0')) / 1000;
+      timestamps.push(min * 60 + sec + frac);
+    }
+    if (!timestamps.length) continue;
+    const text = rawLine.replace(tagRegex, '').trim();
+    if (!text) continue;
+    for (const time of timestamps) {
+      lines.push({ time, text });
+    }
+  }
+  lines.sort((a, b) => a.time - b.time);
+  return lines;
+}
+
+function cleanTrackTitleForLyrics(title) {
+  return String(title || '')
+    .replace(/\s*[\(\[]\s*(feat\.?|ft\.?|with|official|remaster(?:ed)?|live|ver\.?|version|tv size|anime size)[^\)\]]*[\)\]]/gi, '')
+    .replace(/\s*-\s*(remaster(?:ed)?|tv size|anime size|single|radio edit|acoustic).*$/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function pickBestLrclibMatch(items) {
+  if (!Array.isArray(items) || !items.length) return null;
+  const withSynced = items.find((item) => typeof item?.syncedLyrics === 'string' && item.syncedLyrics.trim());
+  if (withSynced) return withSynced;
+  const withPlain = items.find((item) => typeof item?.plainLyrics === 'string' && item.plainLyrics.trim());
+  if (withPlain) return withPlain;
+  return items.find((item) => item?.instrumental) || null;
+}
+
+async function fetchJsonSafeTimeout(url, timeoutMs = 10000) {
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'VaNime-Music/1.0 (https://e.oval.my.id)',
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) return null;
+  return res.json().catch(() => null);
+}
+
+export async function fetchTrackLyrics({ title = '', artist = '', album = '', durationMs = 0 } = {}) {
+  const cleanTitle = String(title || '').trim();
+  const cleanArtist = String(artist || '').trim();
+  if (!cleanTitle) {
+    throw new Error('Judul lagu wajib diisi untuk mencari lirik.');
+  }
+
+  const cacheKey = `${cleanArtist.toLowerCase()}::${cleanTitle.toLowerCase()}`;
+  const cached = lyricsCache.get(cacheKey);
+  if (cached && Date.now() - cached.createdAt < LYRICS_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  const primaryArtist = cleanArtist.split(',')[0].trim();
+  const simplifiedTitle = cleanTrackTitleForLyrics(cleanTitle);
+  const durationSec = Number(durationMs) > 0 ? Math.round(Number(durationMs) / 1000) : 0;
+
+  let best = null;
+
+  // 1. Exact lookup via LRCLIB /api/get
+  if (primaryArtist) {
+    const getParams = new URLSearchParams({
+      track_name: cleanTitle,
+      artist_name: primaryArtist,
+    });
+    if (album) getParams.set('album_name', String(album).trim());
+    if (durationSec > 0) getParams.set('duration', String(durationSec));
+    const exact = await fetchJsonSafeTimeout(`https://lrclib.net/api/get?${getParams.toString()}`);
+    if (exact && (exact.syncedLyrics || exact.plainLyrics || exact.instrumental)) {
+      best = exact;
+    }
+  }
+
+  // 2. Search by track_name + artist_name
+  if (!best) {
+    const searchParams = new URLSearchParams({ track_name: simplifiedTitle || cleanTitle });
+    if (primaryArtist) searchParams.set('artist_name', primaryArtist);
+    const list = await fetchJsonSafeTimeout(`https://lrclib.net/api/search?${searchParams.toString()}`);
+    best = pickBestLrclibMatch(list);
+  }
+
+  // 3. Broad query fallback (handles Japanese/Romanized title differences)
+  if (!best && (simplifiedTitle || cleanTitle)) {
+    const broadQuery = [simplifiedTitle || cleanTitle, primaryArtist].filter(Boolean).join(' ');
+    const list = await fetchJsonSafeTimeout(`https://lrclib.net/api/search?q=${encodeURIComponent(broadQuery)}`);
+    best = pickBestLrclibMatch(list);
+  }
+
+  const syncedLines = best?.syncedLyrics ? parseLrcLines(best.syncedLyrics) : [];
+  const plainLyrics = typeof best?.plainLyrics === 'string' ? best.plainLyrics.trim() : '';
+  const found = Boolean(syncedLines.length || plainLyrics || best?.instrumental);
+
+  const result = {
+    found,
+    instrumental: Boolean(best?.instrumental),
+    synced: syncedLines.length > 0,
+    lines: syncedLines,
+    plainLyrics,
+    trackName: best?.trackName || cleanTitle,
+    artistName: best?.artistName || cleanArtist,
+    source: 'lrclib',
+  };
+
+  while (lyricsCache.size >= LYRICS_CACHE_MAX_ITEMS) {
+    const oldest = lyricsCache.keys().next().value;
+    if (!oldest) break;
+    lyricsCache.delete(oldest);
+  }
+  lyricsCache.set(cacheKey, { createdAt: Date.now(), data: result });
+
+  return result;
 }

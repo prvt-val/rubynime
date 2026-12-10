@@ -58,6 +58,8 @@ const state = {
 
 const el = {
   navLinks: document.getElementById('navLinks'),
+  navScrollLeft: document.getElementById('navScrollLeft'),
+  navScrollRight: document.getElementById('navScrollRight'),
   searchInput: document.getElementById('searchInput'),
   searchBtn: document.getElementById('searchBtn'),
   suggestDropdown: document.getElementById('suggestDropdown'),
@@ -1067,10 +1069,97 @@ document.addEventListener('click', (e) => {
 });
 
 // Navigation tabs
+function updateNavScrollButtons() {
+  const nav = el.navLinks;
+  if (!nav) return;
+  const maxScroll = nav.scrollWidth - nav.clientWidth;
+  const hasOverflow = maxScroll > 4;
+  if (el.navScrollLeft) {
+    el.navScrollLeft.classList.toggle('hidden', !hasOverflow || nav.scrollLeft <= 2);
+  }
+  if (el.navScrollRight) {
+    el.navScrollRight.classList.toggle('hidden', !hasOverflow || nav.scrollLeft >= maxScroll - 2);
+  }
+}
+
+function initNavScrolling() {
+  const nav = el.navLinks;
+  if (!nav) return;
+
+  el.navScrollLeft?.addEventListener('click', () => {
+    nav.scrollBy({ left: -240, behavior: 'smooth' });
+  });
+
+  el.navScrollRight?.addEventListener('click', () => {
+    nav.scrollBy({ left: 240, behavior: 'smooth' });
+  });
+
+  nav.addEventListener('wheel', (e) => {
+    if (nav.scrollWidth <= nav.clientWidth) return;
+    if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+      e.preventDefault();
+      nav.scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
+
+  let isDown = false;
+  let didDrag = false;
+  let startX = 0;
+  let startScrollLeft = 0;
+
+  nav.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    isDown = true;
+    didDrag = false;
+    startX = e.clientX;
+    startScrollLeft = nav.scrollLeft;
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!isDown) return;
+    const dx = e.clientX - startX;
+    if (!didDrag && Math.abs(dx) > 5) {
+      didDrag = true;
+      nav.classList.add('is-dragging');
+    }
+    if (didDrag) {
+      nav.scrollLeft = startScrollLeft - dx;
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!isDown) return;
+    isDown = false;
+    nav.classList.remove('is-dragging');
+    if (didDrag) {
+      setTimeout(() => { didDrag = false; }, 0);
+    }
+  });
+
+  nav.addEventListener('click', (e) => {
+    if (didDrag) {
+      e.preventDefault();
+      e.stopPropagation();
+      didDrag = false;
+    }
+  }, true);
+
+  nav.addEventListener('scroll', updateNavScrollButtons, { passive: true });
+  window.addEventListener('resize', updateNavScrollButtons);
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(updateNavScrollButtons).observe(nav);
+  }
+  requestAnimationFrame(updateNavScrollButtons);
+  document.fonts?.ready?.then(updateNavScrollButtons);
+}
+
+initNavScrolling();
+
 el.navLinks.querySelectorAll('.nav-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     el.navLinks.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
+    btn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
     const tab = btn.dataset.tab;
     state.tab = tab;
     state.page = 1;
@@ -1601,6 +1690,44 @@ function renderAdminDashboard(data) {
       </div>
     </div>
 
+    <div class="nb-panel nb-panel-accent ruby-chat-panel" style="margin-bottom:18px;">
+      <div class="ruby-chat-head">
+        <div class="ruby-chat-title-wrap">
+          <span class="ruby-chat-badge">RUBY AI</span>
+          <div>
+            <h3>Chat Langsung dengan Ruby Mecha Maiden</h3>
+            <p class="ruby-chat-sub" id="rubyChatStatus">Terhubung ke sistem inti Ruby (agy) • Siap melayani Komandan tercinta</p>
+          </div>
+        </div>
+        <div class="ruby-chat-controls">
+          <select id="rubyChatEffort" class="ruby-chat-select" title="Tingkat kedalaman berpikir Ruby">
+            <option value="low">Cepat (Low)</option>
+            <option value="medium" selected>Seimbang (Medium)</option>
+            <option value="high">Mendalam (High)</option>
+          </select>
+          <button type="button" class="btn btn-ghost btn-sm ruby-chat-expand-btn" id="rubyChatExpandBtn" title="Perbesar layar penuh"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Penuh</span></button>
+          <button type="button" class="btn btn-ghost btn-sm" id="rubyChatRefreshBtn" title="Sinkronkan ulang chat">Segarkan</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="rubyChatResetBtn">Reset</button>
+        </div>
+      </div>
+
+      <div class="ruby-chat-messages" id="rubyChatMessages">
+        <div class="ruby-chat-empty">Memuat riwayat chat Ruby...</div>
+      </div>
+
+      <div id="rubyChatImgPreviewWrap" class="ruby-chat-img-preview hidden">
+        <img id="rubyChatImgPreview" src="" alt="Preview lampiran" />
+        <button type="button" class="btn btn-ghost btn-sm" id="rubyChatRemoveImgBtn">Hapus Gambar</button>
+      </div>
+
+      <form id="rubyChatForm" class="ruby-chat-form">
+        <input type="file" id="rubyChatFileInput" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" />
+        <button type="button" class="btn btn-ghost btn-sm ruby-chat-attach-btn" id="rubyChatAttachBtn" title="Lampirkan gambar / screenshot" aria-label="Lampirkan gambar"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+        <textarea id="rubyChatInput" rows="1" placeholder="Ketik pesan atau perintah untuk Ruby..."></textarea>
+        <button type="submit" class="btn btn-primary btn-sm ruby-chat-send-btn" id="rubyChatSendBtn">Kirim</button>
+      </form>
+    </div>
+
     <div class="nb-panel">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap;">
         <h3 style="font-family:'Outfit',sans-serif;font-size:1.05rem;font-weight:900;text-transform:uppercase;">
@@ -1653,6 +1780,214 @@ function renderAdminDashboard(data) {
               .join('')}
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <div class="nb-panel" style="margin-top:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap;">
+        <h3 style="font-family:'Outfit',sans-serif;font-size:1.05rem;font-weight:900;text-transform:uppercase;display:inline-flex;align-items:center;gap:8px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M12 2L4 5v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V5l-8-3z"/></svg>
+          VaNime Security Shield (Anti-DDoS &amp; Anti-Bot)
+        </h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="secRefreshBtn">Muat Ulang Log</button>
+      </div>
+      <div id="adminSecurityBody" style="font-size:0.85rem;color:var(--text-muted);">Memuat status keamanan...</div>
+    </div>
+
+    <div class="nb-panel nb-panel-accent" style="margin-top:18px;" id="adminScraperPanel">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap;">
+        <div>
+          <h3 style="font-family:'Outfit',sans-serif;font-size:1.05rem;font-weight:900;text-transform:uppercase;display:inline-flex;align-items:center;gap:8px;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+            Ruby Web Scraper &amp; Reverse-Engineer
+          </h3>
+          <div style="font-size:0.78rem;color:var(--text-muted);margin-top:3px;">
+            Otomatis deteksi API JSON, <code>__NEXT_DATA__</code>, JSON-LD, OpenGraph, Media/M3U8, &amp; ekstrak CSS Selector (Cheerio).
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ghost btn-sm scraper-preset-btn" data-url="https://books.toscrape.com/" data-sel=".product_pod h3 a" data-attr="text" data-instr="semua halaman max=5" data-crawl="1" data-max="5">Preset: Multi-Page</button>
+          <button type="button" class="btn btn-ghost btn-sm scraper-preset-btn" data-url="https://quotes.toscrape.com/" data-sel=".quote .text" data-attr="text" data-instr="ambil semuanya" data-crawl="1" data-max="5">Preset: Quotes</button>
+          <button type="button" class="btn btn-ghost btn-sm scraper-preset-btn" data-url="https://jsonplaceholder.typicode.com/posts/1" data-sel="" data-attr="text" data-instr="ambil api" data-crawl="0" data-max="1">Preset: JSON API</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="scraperCopyJsonBtn" disabled>Salin JSON</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="scraperDownloadJsonBtn" disabled>Download JSON</button>
+          <button type="button" class="btn btn-primary btn-sm" id="scraperToPluginBtn" disabled>🤖 Jadikan Plugin Bot</button>
+        </div>
+      </div>
+
+      <form id="adminScraperForm" class="nb-form">
+        <div class="scraper-form-grid">
+          <div class="nb-field">
+            <label for="scraperUrlInput">Target URL (http/https)</label>
+            <input type="url" id="scraperUrlInput" placeholder="https://example.com/page atau endpoint API..." required />
+          </div>
+          <div class="nb-field">
+            <label for="scraperMethodSelect">Method</label>
+            <select id="scraperMethodSelect">
+              <option value="GET" selected>GET</option>
+              <option value="POST">POST</option>
+            </select>
+          </div>
+          <div class="nb-field">
+            <label for="scraperSelectorInput">CSS Selector (Opsional)</label>
+            <input type="text" id="scraperSelectorInput" placeholder="Contoh: h1, .card a, table tr" />
+          </div>
+          <div class="nb-field">
+            <label for="scraperAttrSelect">Ambil Nilai</label>
+            <select id="scraperAttrSelect">
+              <option value="text" selected>text</option>
+              <option value="html">html</option>
+              <option value="href">href</option>
+              <option value="src">src</option>
+              <option value="data-src">data-src</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="scraper-instr-row">
+          <div class="nb-field" style="flex:1;min-width:220px;">
+            <label for="scraperInstructionInput">Instruksi Scraper (Opsional)</label>
+            <input type="text" id="scraperInstructionInput" placeholder="Contoh: ambil semuanya | semua halaman max=20 | ambil video | cari anime" />
+          </div>
+          <label class="wa-test-flag" style="align-self:flex-end;margin-bottom:6px;" title="Telusuri pagination, sitemap.xml, dan link internal satu domain">
+            <input type="checkbox" id="scraperCrawlAllCheck" /> Crawl Semua Halaman
+          </label>
+          <div class="nb-field" style="width:110px;">
+            <label for="scraperMaxPagesInput">Maks Halaman</label>
+            <input type="number" id="scraperMaxPagesInput" min="1" max="50" value="20" />
+          </div>
+        </div>
+
+        <div class="scraper-chips" id="scraperInstructionChips">
+          <button type="button" class="btn btn-ghost btn-sm scraper-instr-chip" data-instr="ambil semuanya" data-crawl="1">ambil semuanya</button>
+          <button type="button" class="btn btn-ghost btn-sm scraper-instr-chip" data-instr="semua halaman" data-crawl="1">semua halaman</button>
+          <button type="button" class="btn btn-ghost btn-sm scraper-instr-chip" data-instr="ambil mp3">ambil mp3</button>
+          <button type="button" class="btn btn-ghost btn-sm scraper-instr-chip" data-instr="ambil mp4">ambil mp4</button>
+          <button type="button" class="btn btn-ghost btn-sm scraper-instr-chip" data-instr="ambil gambar">ambil gambar</button>
+          <button type="button" class="btn btn-ghost btn-sm scraper-instr-chip" data-instr="ambil video">ambil video</button>
+          <button type="button" class="btn btn-ghost btn-sm scraper-instr-chip" data-instr="ambil api">ambil api</button>
+          <button type="button" class="btn btn-ghost btn-sm scraper-instr-chip" data-instr="ambil link">ambil link</button>
+          <button type="button" class="btn btn-ghost btn-sm scraper-instr-chip" data-instr="ambil teks">ambil teks</button>
+          <button type="button" class="btn btn-ghost btn-sm scraper-instr-chip" data-instr="raw">raw</button>
+        </div>
+
+        <details class="scraper-advanced">
+          <summary>Opsi Lanjutan (Custom Headers &amp; POST Body)</summary>
+          <div class="scraper-adv-grid">
+            <div class="nb-field">
+              <label for="scraperHeadersInput">Custom Headers (JSON)</label>
+              <textarea id="scraperHeadersInput" rows="3" placeholder='{"Cookie": "session=abc", "Referer": "https://example.com/"}'></textarea>
+            </div>
+            <div class="nb-field">
+              <label for="scraperBodyInput">POST Body (JSON / Teks)</label>
+              <textarea id="scraperBodyInput" rows="3" placeholder='{"query": "anime"}'></textarea>
+            </div>
+          </div>
+        </details>
+
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary btn-sm" id="scraperRunBtn">⚡ Scrape Cepat</button>
+          <button type="button" class="btn btn-primary btn-sm" id="scraperAiBtn" style="background:linear-gradient(135deg,#ec4899,#8b5cf6);border-color:#f472b6;">✨ Scrape Pakai AI Ruby</button>
+          <select id="scraperAiEffort" class="ruby-chat-select" title="Kedalaman analisis AI Ruby">
+            <option value="low">AI Cepat</option>
+            <option value="medium" selected>AI Seimbang</option>
+            <option value="high">AI Mendalam</option>
+          </select>
+          <button type="button" class="btn btn-ghost btn-sm" id="scraperClearBtn">Bersihkan</button>
+          <span id="scraperStatusText" style="font-size:0.8rem;color:var(--text-muted);"></span>
+        </div>
+      </form>
+
+      <div id="scraperResultWrap" class="hidden" style="margin-top:14px;">
+        <div class="scraper-meta-bar" id="scraperMetaBar"></div>
+        <div class="scraper-tabs" id="scraperTabs">
+          <button type="button" class="scraper-tab active" data-stab="summary">Ringkasan &amp; Meta</button>
+          <button type="button" class="scraper-tab" data-stab="pages">Halaman (<span id="scraperPagesCount">1</span>) &amp; Teks</button>
+          <button type="button" class="scraper-tab" data-stab="json">JSON / Embedded</button>
+          <button type="button" class="scraper-tab" data-stab="selector">Selector (<span id="scraperSelCount">0</span>)</button>
+          <button type="button" class="scraper-tab" data-stab="media">Media &amp; API Hints</button>
+          <button type="button" class="scraper-tab" data-stab="raw">Raw Source</button>
+          <button type="button" class="scraper-tab" data-stab="plugin">🤖 Plugin Bot (.valen)</button>
+        </div>
+        <div id="scraperTabBody" class="scraper-tab-body"></div>
+      </div>
+    </div>
+
+    <div class="nb-panel" style="margin-top:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap;">
+        <div>
+          <h3 style="font-family:'Outfit',sans-serif;font-size:1.05rem;font-weight:900;text-transform:uppercase;display:inline-flex;align-items:center;gap:8px;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            Konsol WhatsApp Live (Real Bot)
+          </h3>
+          <div id="waTestMetaInfo" style="font-size:0.78rem;color:var(--text-muted);margin-top:3px;">Menghubungkan ke bot WhatsApp utama...</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="waLiveStatusPill" class="wa-live-status-pill offline"><span class="wa-live-dot"></span>Memeriksa...</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="waTestRefreshBtn">Segarkan</button>
+        </div>
+      </div>
+
+      <div id="waLiveBridgeBanner" class="hidden" style="margin-bottom:12px;padding:10px 12px;border:1.5px solid rgba(251,191,36,0.45);background:rgba(251,191,36,0.08);font-size:0.82rem;color:#fde68a;"></div>
+
+      <div class="wa-live-shell wa-view-chats" id="waLiveShell">
+        <aside class="wa-live-sidebar">
+          <div class="wa-live-sidebar-top">
+            <div class="wa-live-sidebar-head">
+              <span>Daftar Chat WhatsApp</span>
+              <span class="wa-live-chat-count" id="waLiveChatCount">0</span>
+            </div>
+            <div class="wa-live-custom-row">
+              <input type="text" id="waLiveCustomTarget" placeholder="Nomor/JID target (misal 62812...)" />
+              <button type="button" class="btn btn-ghost btn-sm" id="waLiveOpenCustomBtn" title="Buka Chat Target">Buka</button>
+            </div>
+            <input type="text" id="waLiveChatSearch" placeholder="Cari chat atau grup WA..." />
+          </div>
+          <div class="wa-live-chat-list" id="waLiveChatList">
+            <div style="padding:12px;font-size:0.8rem;color:var(--text-muted);">Memuat daftar chat...</div>
+          </div>
+        </aside>
+
+        <section class="wa-live-main">
+          <div class="wa-live-header">
+            <div class="wa-live-header-left">
+              <button type="button" class="wa-live-back-btn" id="waLiveBackBtn" title="Kembali ke Daftar Chat">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+                <span>Chat</span>
+              </button>
+              <div style="min-width:0;">
+                <div class="wa-live-target-title" id="waLiveTargetTitle">Owner (WhatsApp)</div>
+                <div class="wa-live-target-sub" id="waLiveTargetJid">Menunggu koneksi bridge...</div>
+              </div>
+            </div>
+            <div class="wa-test-flags">
+              <label class="wa-test-flag"><input type="checkbox" id="waLiveSendRealFlag" checked /> Kirim ke WA Asli</label>
+              <label class="wa-test-flag"><input type="checkbox" id="waTestOwnerFlag" checked /> Mode Owner</label>
+            </div>
+          </div>
+
+          <div class="wa-live-messages" id="waLiveMessages">
+            <div style="font-size:0.82rem;color:var(--text-muted);">Memuat riwayat chat...</div>
+          </div>
+
+          <div class="wa-live-quick">
+            <div class="wa-test-toolbar" style="margin-bottom:6px;">
+              <input type="text" id="waTestFilterInput" placeholder="Cari command plugin..." />
+              <select id="waTestCatSelect">
+                <option value="ALL">Semua Kategori</option>
+              </select>
+            </div>
+            <div class="wa-test-chips" id="waTestChips" style="max-height:76px;margin-bottom:0;">Memuat command...</div>
+          </div>
+
+          <form id="waTestForm" class="wa-live-composer">
+            <input type="text" id="waTestCmdInput" placeholder="Ketik pesan WA atau perintah (contoh: xmenu)" autocomplete="off" />
+            <button type="submit" class="btn btn-primary btn-sm" id="waTestRunBtn" style="display:inline-flex;align-items:center;gap:6px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              Kirim
+            </button>
+          </form>
+        </section>
       </div>
     </div>
   `;
@@ -1762,6 +2097,1572 @@ function renderAdminDashboard(data) {
       }
     });
   });
+
+  initAdminRubyChat();
+  initAdminSecurityMonitor();
+  initAdminWebScraper();
+  initAdminWaTester();
+}
+
+function initAdminWebScraper() {
+  const form = document.getElementById('adminScraperForm');
+  const urlInput = document.getElementById('scraperUrlInput');
+  const methodSelect = document.getElementById('scraperMethodSelect');
+  const selectorInput = document.getElementById('scraperSelectorInput');
+  const attrSelect = document.getElementById('scraperAttrSelect');
+  const instructionInput = document.getElementById('scraperInstructionInput');
+  const crawlAllCheck = document.getElementById('scraperCrawlAllCheck');
+  const maxPagesInput = document.getElementById('scraperMaxPagesInput');
+  const headersInput = document.getElementById('scraperHeadersInput');
+  const bodyInput = document.getElementById('scraperBodyInput');
+  const runBtn = document.getElementById('scraperRunBtn');
+  const aiBtn = document.getElementById('scraperAiBtn');
+  const aiEffortSelect = document.getElementById('scraperAiEffort');
+  const clearBtn = document.getElementById('scraperClearBtn');
+  const copyJsonBtn = document.getElementById('scraperCopyJsonBtn');
+  const downloadJsonBtn = document.getElementById('scraperDownloadJsonBtn');
+  const toPluginBtn = document.getElementById('scraperToPluginBtn');
+  const statusText = document.getElementById('scraperStatusText');
+  const resultWrap = document.getElementById('scraperResultWrap');
+  const metaBar = document.getElementById('scraperMetaBar');
+  const tabsWrap = document.getElementById('scraperTabs');
+  const tabBody = document.getElementById('scraperTabBody');
+  const selCountEl = document.getElementById('scraperSelCount');
+  const pagesCountEl = document.getElementById('scraperPagesCount');
+
+  if (!form) return;
+
+  let lastResult = null;
+  let activeTab = 'summary';
+  let pluginDraft = {
+    cmds: '',
+    desk: '',
+    folder: 'tools',
+    fileName: '',
+    mode: 'auto',
+    ownerOnly: false,
+    code: '',
+    statusMsg: '',
+  };
+
+  const buildPluginPayloadFromUi = (r) => {
+    let parsedHeaders;
+    try {
+      const rawH = headersInput.value.trim();
+      if (rawH) parsedHeaders = JSON.parse(rawH);
+    } catch {}
+    return {
+      url: r?.finalUrl || r?.requestedUrl || urlInput.value.trim(),
+      method: r?.method || methodSelect.value,
+      selector: selectorInput.value.trim() || r?.selectorResult?.selector || '',
+      attr: attrSelect.value || r?.selectorResult?.attr || 'text',
+      crawlAll: Boolean(crawlAllCheck?.checked || r?.crawl?.enabled),
+      maxPages: Number(maxPagesInput?.value) || r?.crawl?.maxPages || 10,
+      headers: parsedHeaders,
+      body: bodyInput.value.trim() || undefined,
+      isJson: Boolean(r?.isJson),
+      aiMode: Boolean(r?.aiMode),
+      fallbackAudios: Array.isArray(r?.media?.audios) ? r.media.audios.slice(0, 30) : [],
+      fallbackVideos: Array.isArray(r?.media?.videos) ? r.media.videos.slice(0, 30) : [],
+      fallbackImages: Array.isArray(r?.media?.images) ? r.media.images.slice(0, 30) : [],
+      instruction: instructionInput?.value.trim() || r?.instruction?.raw || '',
+      cmds: pluginDraft.cmds,
+      desk: pluginDraft.desk,
+      mode: pluginDraft.mode,
+      ownerOnly: pluginDraft.ownerOnly,
+    };
+  };
+
+  const requestPluginPreview = async () => {
+    if (!lastResult) return;
+    const statusEl = document.getElementById('pluginGenStatus');
+    const codeEl = document.getElementById('pluginCodePreview');
+    if (statusEl) statusEl.textContent = 'Merakit kode plugin Valen...';
+    try {
+      const res = await fetch('/api/admin/scraper-plugin', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${state.adminToken}`,
+        },
+        body: JSON.stringify({
+          action: 'preview',
+          ...buildPluginPayloadFromUi(lastResult),
+        }),
+      }).then((x) => x.json());
+
+      if (!res?.success || !res.plugin) {
+        if (statusEl) statusEl.textContent = `Gagal: ${res?.error?.message || 'Error'}`;
+        return;
+      }
+      pluginDraft.code = res.plugin.code;
+      if (!pluginDraft.cmds) pluginDraft.cmds = (res.plugin.cmds || []).join(', ');
+      if (!pluginDraft.desk) pluginDraft.desk = res.plugin.desk || '';
+      if (!pluginDraft.fileName) pluginDraft.fileName = res.plugin.suggestedFileName || 'scrape_web.valen';
+      const modeLabelMap = {
+        audios: 'audios · kirim file audio',
+        videos: 'videos · kirim file video',
+        images: 'images · kirim gambar',
+      };
+      const modeDesc = modeLabelMap[res.plugin.mode] || res.plugin.mode;
+      pluginDraft.statusMsg = `Kode siap (${modeDesc}) · Format Valen ESM valid`;
+
+      const cmdIn = document.getElementById('pluginCmdInput');
+      const deskIn = document.getElementById('pluginDeskInput');
+      const fileIn = document.getElementById('pluginFileInput');
+      if (cmdIn && !cmdIn.value) cmdIn.value = pluginDraft.cmds;
+      if (deskIn && !deskIn.value) deskIn.value = pluginDraft.desk;
+      if (fileIn && !fileIn.value) fileIn.value = pluginDraft.fileName;
+      if (codeEl) codeEl.textContent = pluginDraft.code;
+      if (statusEl) statusEl.textContent = pluginDraft.statusMsg;
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `Error: ${err.message}`;
+    }
+  };
+
+  const renderTabContent = () => {
+    if (!lastResult) return;
+    const r = lastResult;
+
+    if (activeTab === 'summary') {
+      const ogImg = r.meta?.og?.image || '';
+      const ogEntries = Object.entries(r.meta?.og || {});
+      tabBody.innerHTML = `
+        ${r.aiMode && r.aiSummary ? `
+          <div class="scraper-box" style="margin-bottom:12px;border-color:rgba(244,114,182,0.55);background:rgba(236,72,153,0.08);">
+            <h4>🤖 Analisis Ruby AI (${esc(r.aiEffort || 'medium')})</h4>
+            <div style="font-size:0.84rem;line-height:1.55;white-space:pre-wrap;">${esc(r.aiSummary)}</div>
+          </div>` : ''}
+        <div class="scraper-summary-grid">
+          <div class="scraper-box">
+            <h4>Info Halaman &amp; HTTP</h4>
+            <div class="scraper-kv"><span>Final URL:</span><a href="${esc(r.finalUrl)}" target="_blank" rel="noopener">${esc(r.finalUrl)}</a></div>
+            <div class="scraper-kv"><span>Title:</span><strong>${esc(r.meta?.title || (r.isJson ? '(Respons JSON)' : '-'))}</strong></div>
+            <div class="scraper-kv"><span>Description:</span><span>${esc(r.meta?.description || r.meta?.og?.description || '-')}</span></div>
+            <div class="scraper-kv"><span>Canonical:</span><span>${esc(r.meta?.canonical || '-')}</span></div>
+            <div class="scraper-kv"><span>Content-Type:</span><code>${esc(r.contentType || '-')}</code></div>
+            ${r.blockedHint ? '<div class="scraper-warn">⚠️ Terindikasi anti-bot / Cloudflare / HTTP 403-429. Coba tambahkan Cookie atau Referer di Opsi Lanjutan.</div>' : ''}
+          </div>
+          <div class="scraper-box">
+            <h4>OpenGraph &amp; Preview</h4>
+            ${ogImg ? `<img src="${esc(ogImg)}" alt="OG Preview" class="scraper-og-img" />` : '<div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:8px;">Tidak ada og:image</div>'}
+            ${ogEntries.length
+              ? ogEntries.map(([k, v]) => `<div class="scraper-kv"><span>og:${esc(k)}</span><span>${esc(String(v).slice(0, 180))}</span></div>`).join('')
+              : '<div style="font-size:0.8rem;color:var(--text-muted);">Tidak ada tag OpenGraph terdeteksi.</div>'}
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (activeTab === 'pages') {
+      const crawl = r.crawl || { pages: [] };
+      const txt = r.textExtract || { headings: [], paragraphs: [] };
+      tabBody.innerHTML = `
+        <div class="scraper-summary-grid">
+          <div class="scraper-box">
+            <h4>Halaman Di-Crawl (${crawl.pages?.length || 1} / maks ${crawl.maxPages || 1})</h4>
+            ${crawl.truncatedByTime ? '<div class="scraper-warn" style="margin-bottom:8px;">⏱️ Crawl dihentikan otomatis karena batas waktu 65 detik tercapai.</div>' : ''}
+            <div class="scraper-url-list" style="max-height:360px;">
+              ${(crawl.pages || []).map((p, idx) => `
+                <div class="scraper-url-row">
+                  <div style="min-width:0;flex:1;">
+                    <div style="font-size:0.78rem;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">#${idx + 1} [${p.status || 'ERR'}] ${esc(p.title || p.url)}</div>
+                    <div style="font-size:0.72rem;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(p.finalUrl || p.url)} · ${(p.byteLength / 1024).toFixed(1)} KB</div>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm scraper-use-url-btn" data-target-url="${esc(p.finalUrl || p.url)}">Scrape</button>
+                </div>`).join('')}
+            </div>
+          </div>
+          <div class="scraper-box">
+            <h4>Heading (${txt.headings?.length || 0}) &amp; Paragraf (${txt.paragraphs?.length || 0})</h4>
+            <div class="scraper-url-list" style="max-height:360px;">
+              ${(txt.headings || []).slice(0, 40).map((h) => `<div style="font-size:0.78rem;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.06);"><code>${esc(h.tag)}</code> ${esc(h.text)}</div>`).join('')}
+              ${(txt.paragraphs || []).slice(0, 35).map((p) => `<div style="font-size:0.76rem;color:var(--text-muted);padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.05);">${esc(p.slice(0, 240))}</div>`).join('')}
+              ${!(txt.headings?.length || txt.paragraphs?.length) ? '<div style="font-size:0.8rem;color:var(--text-muted);">Tidak ada teks HTML diekstrak.</div>' : ''}
+            </div>
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (activeTab === 'json') {
+      const payload = r.isJson ? r.jsonData : r.embeddedJson;
+      const hasData = r.isJson || (payload && Object.keys(payload).length > 0);
+      tabBody.innerHTML = hasData
+        ? `<pre class="scraper-pre">${esc(JSON.stringify(payload, null, 2))}</pre>`
+        : '<div class="empty-state" style="padding:20px;">Tidak ada JSON langsung maupun embedded JSON (<code>__NEXT_DATA__</code> / <code>JSON-LD</code>) pada halaman ini.</div>';
+      return;
+    }
+
+    if (activeTab === 'selector') {
+      const sel = r.selectorResult || { items: [] };
+      if (!sel.selector) {
+        tabBody.innerHTML = '<div class="empty-state" style="padding:20px;">Masukkan CSS Selector di form atas (misal: <code>h1, .title, a</code>) lalu klik <strong>Scrape Sekarang</strong>.</div>';
+        return;
+      }
+      if (!sel.items.length) {
+        tabBody.innerHTML = `<div class="empty-state" style="padding:20px;">Selector <code>${esc(sel.selector)}</code> tidak menemukan elemen yang cocok.</div>`;
+        return;
+      }
+      tabBody.innerHTML = `
+        <div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:8px;">
+          Menampilkan <strong>${sel.count}</strong> dari <strong>${sel.totalMatched}</strong> elemen untuk <code>${esc(sel.selector)}</code> (attr: <code>${esc(sel.attr)}</code>)
+        </div>
+        <div class="scraper-sel-list">
+          ${sel.items.map((item) => `
+            <div class="scraper-sel-item">
+              <div class="scraper-sel-head">
+                <span class="rank-badge">#${item.index} &lt;${esc(item.tag)}&gt;</span>
+                ${item.pageUrl && (r.crawl?.pagesCrawled || 1) > 1 ? `<span style="font-size:0.7rem;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px;">${esc(item.pageUrl)}</span>` : ''}
+                ${item.href ? `<button type="button" class="btn btn-ghost btn-sm scraper-use-url-btn" data-target-url="${esc(item.href)}">Scrape Link Ini</button>` : ''}
+              </div>
+              <div class="scraper-sel-val">${esc(item.value || '(kosong)')}</div>
+            </div>`).join('')}
+        </div>`;
+      return;
+    }
+
+    if (activeTab === 'media') {
+      const m = r.media || { images: [], videos: [], audios: [], iframes: [], links: [], apiHints: [] };
+      const audios = m.audios || [];
+      const videos = m.videos || [];
+      const iframes = m.iframes || [];
+      const refUrl = r.finalUrl || r.requestedUrl || '';
+      const buildProxyUrl = (mediaUrl, download = false) =>
+        `/api/admin/scraper-media?url=${encodeURIComponent(mediaUrl)}&referer=${encodeURIComponent(refUrl)}&token=${encodeURIComponent(state.adminToken || '')}${download ? '&download=1' : ''}`;
+
+      tabBody.innerHTML = `
+        <div class="scraper-summary-grid">
+          <div class="scraper-box">
+            <h4>🎵 Audio / MP3 (${audios.length})</h4>
+            ${audios.length
+              ? `<div class="scraper-url-list">${audios.map((u) => `
+                  <div class="scraper-url-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+                    <div style="display:flex;align-items:center;gap:6px;justify-content:space-between;">
+                      <a href="${esc(u)}" target="_blank" rel="noopener" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">${esc(u)}</a>
+                      <a href="${esc(buildProxyUrl(u, true))}" class="btn btn-ghost btn-sm" download>⬇️ Download</a>
+                    </div>
+                    <audio controls preload="none" src="${esc(buildProxyUrl(u, false))}" style="width:100%;height:32px;"></audio>
+                  </div>`).join('')}</div>`
+              : '<div style="font-size:0.8rem;color:var(--text-muted);">Tidak ada URL audio/MP3 terdeteksi. Coba klik <strong>✨ Scrape Pakai AI Ruby</strong> jika link audio dimuat via JavaScript.</div>'}
+
+            <h4 style="margin-top:14px;">🎬 Video / MP4 / Stream (${videos.length})</h4>
+            ${videos.length
+              ? `<div class="scraper-url-list">${videos.map((u) => `
+                  <div class="scraper-url-row">
+                    <a href="${esc(u)}" target="_blank" rel="noopener" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">${esc(u)}</a>
+                    <a href="${esc(buildProxyUrl(u, true))}" class="btn btn-ghost btn-sm" download>⬇️ Download</a>
+                  </div>`).join('')}</div>`
+              : '<div style="font-size:0.8rem;color:var(--text-muted);">Tidak ada URL video/MP4/m3u8 terdeteksi.</div>'}
+
+            ${iframes.length ? `
+              <h4 style="margin-top:14px;">🪟 Embedded Iframe / Player (${iframes.length})</h4>
+              <div class="scraper-url-list">${iframes.map((u) => `
+                <div class="scraper-url-row">
+                  <code style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">${esc(u)}</code>
+                  <button type="button" class="btn btn-ghost btn-sm scraper-use-url-btn" data-target-url="${esc(u)}">Scrape</button>
+                </div>`).join('')}</div>` : ''}
+
+            <h4 style="margin-top:14px;">API / Endpoint Hints (${m.apiHints.length})</h4>
+            ${m.apiHints.length
+              ? `<div class="scraper-url-list">${m.apiHints.map((u) => `
+                  <div class="scraper-url-row">
+                    <code>${esc(u)}</code>
+                    <button type="button" class="btn btn-ghost btn-sm scraper-use-url-btn" data-target-url="${esc(u)}">Scrape</button>
+                  </div>`).join('')}</div>`
+              : '<div style="font-size:0.8rem;color:var(--text-muted);">Tidak ada hint endpoint API.</div>'}
+          </div>
+          <div class="scraper-box">
+            <h4>Gambar (${m.images.length}) &amp; Link (${m.links.length})</h4>
+            ${m.images.length
+              ? `<div class="scraper-img-grid">${m.images.slice(0, 48).map((img) => `<a href="${esc(img)}" target="_blank" rel="noopener"><img src="${esc(img)}" alt="img" loading="lazy" /></a>`).join('')}</div>`
+              : '<div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:10px;">Tidak ada gambar.</div>'}
+            <div class="scraper-url-list" style="margin-top:10px;max-height:280px;">
+              ${m.links.slice(0, 120).map((lnk) => `
+                <div class="scraper-url-row">
+                  <span style="font-size:0.76rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(lnk.text)}</span>
+                  <button type="button" class="btn btn-ghost btn-sm scraper-use-url-btn" data-target-url="${esc(lnk.href)}">Scrape</button>
+                </div>`).join('')}
+            </div>
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (activeTab === 'plugin') {
+      tabBody.innerHTML = `
+        <div class="scraper-box">
+          <h4>🤖 Generator Plugin Bot WhatsApp (Format Valen ESM)</h4>
+          <div class="scraper-form-grid" style="margin-bottom:10px;">
+            <div class="nb-field">
+              <label for="pluginCmdInput">Nama Command (pisahkan koma)</label>
+              <input type="text" id="pluginCmdInput" value="${esc(pluginDraft.cmds)}" placeholder="Contoh: infobuku, books" />
+            </div>
+            <div class="nb-field">
+              <label for="pluginDeskInput">Deskripsi Plugin</label>
+              <input type="text" id="pluginDeskInput" value="${esc(pluginDraft.desk)}" placeholder="Scrape data dari target..." />
+            </div>
+            <div class="nb-field">
+              <label for="pluginFolderSelect">Folder Bot (/idk/...)</label>
+              <select id="pluginFolderSelect">
+                ${['tools', 'download', 'info', 'ai', 'convert', 'fun', 'utilitas', 'owner', 'teks']
+                  .map((f) => `<option value="${f}" ${pluginDraft.folder === f ? 'selected' : ''}>idk/${f}/</option>`)
+                  .join('')}
+              </select>
+            </div>
+            <div class="nb-field">
+              <label for="pluginFileInput">Nama File (.valen)</label>
+              <input type="text" id="pluginFileInput" value="${esc(pluginDraft.fileName)}" placeholder="scrape_target.valen" />
+            </div>
+          </div>
+          <div class="scraper-instr-row" style="margin-bottom:10px;">
+            <div class="nb-field" style="min-width:210px;">
+              <label for="pluginModeSelect">Mode Ekstraksi Plugin</label>
+              <select id="pluginModeSelect">
+                <option value="auto" ${pluginDraft.mode === 'auto' ? 'selected' : ''}>Auto (Sesuai Instruksi &amp; Hasil Scrape)</option>
+                <option value="all" ${pluginDraft.mode === 'all' ? 'selected' : ''}>Ambil Semuanya (Lengkap + JSON)</option>
+                <option value="selector" ${pluginDraft.mode === 'selector' ? 'selected' : ''}>CSS Selector (Cheerio)</option>
+                <option value="crawl" ${pluginDraft.mode === 'crawl' ? 'selected' : ''}>Multi-Page Crawl (Teks &amp; Konten)</option>
+                <option value="json" ${pluginDraft.mode === 'json' ? 'selected' : ''}>JSON API</option>
+                <option value="api" ${pluginDraft.mode === 'api' ? 'selected' : ''}>Ambil API / Embedded JSON</option>
+                <option value="images" ${pluginDraft.mode === 'images' ? 'selected' : ''}>Ambil Gambar</option>
+                <option value="audios" ${pluginDraft.mode === 'audios' ? 'selected' : ''}>Ambil Audio / MP3</option>
+                <option value="videos" ${pluginDraft.mode === 'videos' ? 'selected' : ''}>Ambil Video / MP4 / Stream</option>
+                <option value="links" ${pluginDraft.mode === 'links' ? 'selected' : ''}>Ambil Link</option>
+                <option value="text" ${pluginDraft.mode === 'text' ? 'selected' : ''}>Ambil Teks / Artikel</option>
+                <option value="filter" ${pluginDraft.mode === 'filter' ? 'selected' : ''}>Filter Kata Kunci</option>
+              </select>
+            </div>
+            <label class="wa-test-flag" style="align-self:flex-end;margin-bottom:6px;">
+              <input type="checkbox" id="pluginOwnerCheck" ${pluginDraft.ownerOnly ? 'checked' : ''} /> Khusus Owner (owner: true)
+            </label>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+            <button type="button" class="btn btn-ghost btn-sm" id="pluginRefreshBtn">🔄 Generate Ulang Kode</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="pluginCopyBtn">📋 Salin Kode</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="pluginDownloadBtn">⬇️ Download .valen</button>
+            <button type="button" class="btn btn-primary btn-sm" id="pluginSaveBotBtn">💾 Simpan Langsung ke Bot</button>
+            <span id="pluginGenStatus" style="font-size:0.78rem;color:var(--text-muted);">${esc(pluginDraft.statusMsg || '')}</span>
+          </div>
+          <pre class="scraper-pre" id="pluginCodePreview">${esc(pluginDraft.code || '// Memuat kode plugin...')}</pre>
+        </div>`;
+
+      const syncDraftFromInputs = () => {
+        pluginDraft.cmds = document.getElementById('pluginCmdInput')?.value.trim() || '';
+        pluginDraft.desk = document.getElementById('pluginDeskInput')?.value.trim() || '';
+        pluginDraft.folder = document.getElementById('pluginFolderSelect')?.value || 'tools';
+        pluginDraft.fileName = document.getElementById('pluginFileInput')?.value.trim() || '';
+        pluginDraft.mode = document.getElementById('pluginModeSelect')?.value || 'auto';
+        pluginDraft.ownerOnly = Boolean(document.getElementById('pluginOwnerCheck')?.checked);
+      };
+
+      document.getElementById('pluginRefreshBtn')?.addEventListener('click', () => {
+        syncDraftFromInputs();
+        requestPluginPreview();
+      });
+
+      document.getElementById('pluginModeSelect')?.addEventListener('change', () => {
+        syncDraftFromInputs();
+        requestPluginPreview();
+      });
+
+      document.getElementById('pluginOwnerCheck')?.addEventListener('change', () => {
+        syncDraftFromInputs();
+        requestPluginPreview();
+      });
+
+      document.getElementById('pluginCopyBtn')?.addEventListener('click', async () => {
+        if (!pluginDraft.code) return;
+        try {
+          await navigator.clipboard.writeText(pluginDraft.code);
+          showToast('Kode plugin Valen disalin!');
+        } catch {
+          showToast('Gagal menyalin kode.');
+        }
+      });
+
+      document.getElementById('pluginDownloadBtn')?.addEventListener('click', () => {
+        if (!pluginDraft.code) return;
+        syncDraftFromInputs();
+        const fname = (pluginDraft.fileName || 'scrape_web.valen').replace(/\.valen$/i, '') + '.valen';
+        const blob = new Blob([pluginDraft.code], { type: 'text/javascript;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = fname;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      });
+
+      document.getElementById('pluginSaveBotBtn')?.addEventListener('click', async () => {
+        syncDraftFromInputs();
+        const saveBtn = document.getElementById('pluginSaveBotBtn');
+        const statusEl = document.getElementById('pluginGenStatus');
+        if (!pluginDraft.code) {
+          await requestPluginPreview();
+        }
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Menyimpan...';
+        try {
+          const res = await fetch('/api/admin/scraper-plugin', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${state.adminToken}`,
+            },
+            body: JSON.stringify({
+              action: 'save',
+              folder: pluginDraft.folder,
+              fileName: pluginDraft.fileName || 'scrape_web.valen',
+              code: pluginDraft.code,
+            }),
+          }).then((x) => x.json());
+
+          if (!res?.success) {
+            const msg = res?.error?.message || 'Gagal menyimpan plugin.';
+            if (statusEl) statusEl.textContent = `❌ ${msg}`;
+            showToast(msg);
+            return;
+          }
+          const info = `✅ Tersimpan ke ${res.saved.relativePath} (Sintaks ESM OK)`;
+          pluginDraft.statusMsg = info;
+          if (statusEl) statusEl.textContent = info;
+          showToast(`Plugin disimpan: ${res.saved.relativePath}`);
+        } catch (err) {
+          if (statusEl) statusEl.textContent = `❌ ${err.message}`;
+          showToast('Gagal menyimpan plugin ke bot.');
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = '💾 Simpan Langsung ke Bot';
+        }
+      });
+
+      if (!pluginDraft.code) {
+        requestPluginPreview();
+      }
+      return;
+    }
+
+    tabBody.innerHTML = `
+      ${r.rawTruncated ? '<div style="font-size:0.78rem;color:#fde68a;margin-bottom:6px;">Preview dipotong pada 25.000 karakter pertama.</div>' : ''}
+      <pre class="scraper-pre">${esc(r.rawPreview || '')}</pre>`;
+  };
+
+  tabsWrap?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.scraper-tab');
+    if (!btn) return;
+    activeTab = btn.dataset.stab;
+    tabsWrap.querySelectorAll('.scraper-tab').forEach((b) => b.classList.toggle('active', b === btn));
+    renderTabContent();
+  });
+
+  tabBody?.addEventListener('click', (e) => {
+    const useBtn = e.target.closest('.scraper-use-url-btn');
+    if (!useBtn) return;
+    urlInput.value = useBtn.dataset.targetUrl || '';
+    urlInput.focus();
+    showToast('URL dimasukkan ke target scraper!');
+  });
+
+  document.querySelectorAll('.scraper-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      urlInput.value = btn.dataset.url || '';
+      selectorInput.value = btn.dataset.sel || '';
+      attrSelect.value = btn.dataset.attr || 'text';
+      if (instructionInput) instructionInput.value = btn.dataset.instr || '';
+      if (crawlAllCheck) crawlAllCheck.checked = btn.dataset.crawl === '1';
+      if (maxPagesInput && btn.dataset.max) maxPagesInput.value = btn.dataset.max;
+    });
+  });
+
+  document.querySelectorAll('.scraper-instr-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      if (instructionInput) instructionInput.value = chip.dataset.instr || '';
+      if (crawlAllCheck && chip.dataset.crawl === '1') crawlAllCheck.checked = true;
+      instructionInput?.focus();
+    });
+  });
+
+  clearBtn?.addEventListener('click', () => {
+    urlInput.value = '';
+    selectorInput.value = '';
+    if (instructionInput) instructionInput.value = '';
+    if (crawlAllCheck) crawlAllCheck.checked = false;
+    headersInput.value = '';
+    bodyInput.value = '';
+    statusText.textContent = '';
+    lastResult = null;
+    pluginDraft = {
+      cmds: '',
+      desk: '',
+      folder: 'tools',
+      fileName: '',
+      mode: 'auto',
+      ownerOnly: false,
+      code: '',
+      statusMsg: '',
+    };
+    copyJsonBtn.disabled = true;
+    if (downloadJsonBtn) downloadJsonBtn.disabled = true;
+    if (toPluginBtn) toPluginBtn.disabled = true;
+    resultWrap.classList.add('hidden');
+  });
+
+  toPluginBtn?.addEventListener('click', () => {
+    if (!lastResult) return;
+    activeTab = 'plugin';
+    tabsWrap.querySelectorAll('.scraper-tab').forEach((b) => b.classList.toggle('active', b.dataset.stab === 'plugin'));
+    renderTabContent();
+  });
+
+  copyJsonBtn?.addEventListener('click', async () => {
+    if (!lastResult) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(lastResult, null, 2));
+      showToast('Hasil scrape JSON disalin!');
+    } catch {
+      showToast('Gagal menyalin ke clipboard.');
+    }
+  });
+
+  downloadJsonBtn?.addEventListener('click', () => {
+    if (!lastResult) return;
+    const blob = new Blob([JSON.stringify(lastResult, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    let host = 'scrape';
+    try {
+      host = new URL(lastResult.finalUrl || lastResult.requestedUrl).hostname;
+    } catch {}
+    a.href = URL.createObjectURL(blob);
+    a.download = `scrape-${host}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  });
+
+  const executeScrape = async (useAi = false) => {
+    const url = urlInput.value.trim();
+    if (!url) {
+      urlInput.focus();
+      showToast('Masukkan Target URL terlebih dahulu!');
+      return;
+    }
+
+    let parsedHeaders;
+    const rawHeaders = headersInput.value.trim();
+    if (rawHeaders) {
+      try {
+        parsedHeaders = JSON.parse(rawHeaders);
+      } catch {
+        showToast('Format Custom Headers harus berupa JSON valid!');
+        return;
+      }
+    }
+
+    runBtn.disabled = true;
+    if (aiBtn) aiBtn.disabled = true;
+    runBtn.textContent = useAi ? '⚡ Scrape Cepat' : 'Scraping...';
+    if (aiBtn) aiBtn.textContent = useAi ? '🤖 Ruby AI Bekerja...' : '✨ Scrape Pakai AI Ruby';
+    statusText.textContent = useAi
+      ? '🤖 Ruby AI (agy) sedang membongkar & reverse-engineer target... (tunggu ±10-60 detik)'
+      : 'Mengambil data target...';
+
+    try {
+      const endpoint = useAi ? '/api/admin/scrape-ai' : '/api/admin/scrape';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${state.adminToken}`,
+        },
+        body: JSON.stringify({
+          url,
+          method: methodSelect.value,
+          selector: selectorInput.value.trim(),
+          attr: attrSelect.value,
+          instruction: instructionInput?.value.trim() || '',
+          crawlAll: Boolean(crawlAllCheck?.checked),
+          maxPages: Number(maxPagesInput?.value) || 20,
+          headers: parsedHeaders,
+          body: bodyInput.value.trim() || undefined,
+          effort: aiEffortSelect?.value || 'medium',
+        }),
+      }).then((r) => r.json());
+
+      if (!res?.success) {
+        statusText.textContent = `Gagal: ${res?.error?.message || 'Error tidak diketahui'}`;
+        showToast(res?.error?.message || 'Scrape gagal');
+        return;
+      }
+
+      lastResult = res.result;
+      const r = lastResult;
+      const instrMode = r.instruction?.mode || 'auto';
+      const audioCount = r.media?.audios?.length || 0;
+      const videoCount = r.media?.videos?.length || 0;
+      let defaultPluginMode = 'auto';
+      if (!r.isJson) {
+        if (instrMode === 'audios' || (audioCount > 0 && audioCount >= videoCount && (!r.selectorResult?.count || r.aiMode))) {
+          defaultPluginMode = 'audios';
+        } else if (instrMode === 'videos' || (videoCount > audioCount && (!r.selectorResult?.count || r.aiMode))) {
+          defaultPluginMode = 'videos';
+        } else if (instrMode && instrMode !== 'auto') {
+          defaultPluginMode = instrMode;
+        }
+      }
+      pluginDraft = {
+        cmds: '',
+        desk: '',
+        folder: 'tools',
+        fileName: '',
+        mode: defaultPluginMode,
+        ownerOnly: false,
+        code: '',
+        statusMsg: '',
+      };
+      copyJsonBtn.disabled = false;
+      if (downloadJsonBtn) downloadJsonBtn.disabled = false;
+      if (toPluginBtn) toPluginBtn.disabled = false;
+      resultWrap.classList.remove('hidden');
+
+      const kb = (r.byteLength / 1024).toFixed(1);
+      const pagesCrawled = r.crawl?.pagesCrawled || 1;
+      selCountEl.textContent = String(r.selectorResult?.count || 0);
+      if (pagesCountEl) pagesCountEl.textContent = String(pagesCrawled);
+      statusText.textContent = r.aiMode
+        ? `✨ Ruby AI selesai dalam ${(r.elapsedMs / 1000).toFixed(1)}s (Audio: ${r.media?.audios?.length || 0}, Video: ${r.media?.videos?.length || 0})`
+        : `Selesai ${pagesCrawled} halaman dalam ${r.elapsedMs}ms (${kb} KB)`;
+
+      metaBar.innerHTML = `
+        <span class="rank-badge">${r.status} ${esc(r.statusText || '')}</span>
+        <span>${r.method}</span>
+        <span>${pagesCrawled} halaman</span>
+        <span>${r.elapsedMs} ms</span>
+        <span>${kb} KB</span>
+        ${r.aiMode ? '<span class="role-badge role-admin">Ruby AI</span>' : ''}
+        ${r.crawl?.enabled ? '<span class="role-badge role-vip">Multi-Page Crawl</span>' : ''}
+        ${r.redirected ? '<span class="role-badge role-vip">Redirected</span>' : ''}
+        ${r.isJson ? '<span class="role-badge role-admin">JSON API</span>' : ''}
+      `;
+
+      const mode = r.instruction?.mode || 'auto';
+      const hasMedia = (r.media?.audios?.length || 0) > 0 || (r.media?.videos?.length || 0) > 0;
+      if (mode === 'audios' || mode === 'videos' || mode === 'images' || mode === 'links' || (r.aiMode && hasMedia && !r.selectorResult?.count)) {
+        activeTab = 'media';
+      } else if (r.selectorResult?.count > 0 && !r.aiMode) {
+        activeTab = 'selector';
+      } else if (mode === 'api' || r.isJson) {
+        activeTab = 'json';
+      } else if (mode === 'raw') {
+        activeTab = 'raw';
+      } else if (mode === 'text' || pagesCrawled > 1) {
+        activeTab = 'pages';
+      } else {
+        activeTab = 'summary';
+      }
+      tabsWrap.querySelectorAll('.scraper-tab').forEach((b) => {
+        b.classList.toggle('active', b.dataset.stab === activeTab);
+      });
+      renderTabContent();
+    } catch (err) {
+      statusText.textContent = `Error: ${err.message}`;
+      showToast('Gagal menghubungi server scraper');
+    } finally {
+      runBtn.disabled = false;
+      if (aiBtn) aiBtn.disabled = false;
+      runBtn.textContent = '⚡ Scrape Cepat';
+      if (aiBtn) aiBtn.textContent = '✨ Scrape Pakai AI Ruby';
+    }
+  };
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    executeScrape(false);
+  });
+
+  aiBtn?.addEventListener('click', () => {
+    executeScrape(true);
+  });
+}
+
+function formatWaText(raw) {
+  return esc(String(raw || ''))
+    .replace(/\*([^*\n]+)\*/g, '<strong>$1</strong>')
+    .replace(/_([^_\n]+)_/g, '<em>$1</em>');
+}
+
+function initAdminWaTester() {
+  const shellEl = document.getElementById('waLiveShell');
+  const backBtn = document.getElementById('waLiveBackBtn');
+  const chatCountEl = document.getElementById('waLiveChatCount');
+  const openCustomBtn = document.getElementById('waLiveOpenCustomBtn');
+  const metaEl = document.getElementById('waTestMetaInfo');
+  const statusPill = document.getElementById('waLiveStatusPill');
+  const bannerEl = document.getElementById('waLiveBridgeBanner');
+  const refreshBtn = document.getElementById('waTestRefreshBtn');
+  const customTargetInput = document.getElementById('waLiveCustomTarget');
+  const chatSearchInput = document.getElementById('waLiveChatSearch');
+  const chatListEl = document.getElementById('waLiveChatList');
+  const targetTitleEl = document.getElementById('waLiveTargetTitle');
+  const targetJidEl = document.getElementById('waLiveTargetJid');
+  const sendRealFlag = document.getElementById('waLiveSendRealFlag');
+  const ownerFlag = document.getElementById('waTestOwnerFlag');
+  const messagesEl = document.getElementById('waLiveMessages');
+  const filterEl = document.getElementById('waTestFilterInput');
+  const catEl = document.getElementById('waTestCatSelect');
+  const chipsEl = document.getElementById('waTestChips');
+  const form = document.getElementById('waTestForm');
+  const cmdInput = document.getElementById('waTestCmdInput');
+  const runBtn = document.getElementById('waTestRunBtn');
+  if (!form || !chipsEl || !messagesEl) return;
+
+  function openChatRoom() {
+    if (!shellEl) return;
+    shellEl.classList.remove('wa-view-chats', 'wa-force-chats');
+    shellEl.classList.add('wa-view-room');
+  }
+
+  function openChatListView(forceDesktop = false) {
+    if (!shellEl) return;
+    shellEl.classList.remove('wa-view-room');
+    shellEl.classList.add('wa-view-chats');
+    if (forceDesktop) shellEl.classList.add('wa-force-chats');
+  }
+
+  let allPlugins = [];
+  let allChats = [];
+  let botPrefix = 'x';
+  let liveConnected = false;
+  let activeJid = '';
+  let localFallbackMsgs = [];
+  let pollTimer = null;
+
+  function authHeaders(json = false) {
+    return {
+      ...(json ? { 'Content-Type': 'application/json' } : {}),
+      Authorization: `Bearer ${state.adminToken}`,
+    };
+  }
+
+  function renderChips() {
+    const q = (filterEl.value || '').trim().toLowerCase();
+    const cat = catEl.value || 'ALL';
+    const filtered = allPlugins.filter((p) => {
+      if (cat !== 'ALL' && p.kategori !== cat) return false;
+      if (!q) return true;
+      return (
+        p.cmd.some((c) => c.toLowerCase().includes(q)) ||
+        p.desk.toLowerCase().includes(q) ||
+        p.kategori.toLowerCase().includes(q)
+      );
+    });
+    const shown = filtered.slice(0, 45);
+    if (!shown.length) {
+      chipsEl.innerHTML = '<span style="font-size:0.8rem;color:var(--text-muted);">Tidak ada command yang cocok.</span>';
+      return;
+    }
+    chipsEl.innerHTML = shown
+      .map((p) => {
+        const primary = p.cmd[0] || '';
+        const tags = [p.owner ? 'OWNER' : '', p.group ? 'GRUP' : '']
+          .filter(Boolean)
+          .map((t) => `<span class="wa-test-chip-tag">${t}</span>`)
+          .join('');
+        return `<button type="button" class="wa-test-chip" data-cmd="${esc(botPrefix + primary)}" title="${esc(p.desk || p.kategori)}">${esc(botPrefix + primary)}${tags}</button>`;
+      })
+      .join('');
+
+    chipsEl.querySelectorAll('.wa-test-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        cmdInput.value = btn.getAttribute('data-cmd') + ' ';
+        cmdInput.focus();
+      });
+    });
+  }
+
+  function renderChatList() {
+    const q = (chatSearchInput?.value || '').trim().toLowerCase();
+    const filtered = allChats.filter((c) => {
+      if (!q) return true;
+      return (c.name || '').toLowerCase().includes(q) || (c.jid || '').toLowerCase().includes(q);
+    });
+    if (chatCountEl) chatCountEl.textContent = String(filtered.length);
+    if (!filtered.length) {
+      chatListEl.innerHTML = '<div style="padding:12px;font-size:0.8rem;color:var(--text-muted);">Belum ada chat aktif.</div>';
+      return;
+    }
+    chatListEl.innerHTML = filtered
+      .map((c) => {
+        const isActive = c.jid === activeJid;
+        const badge = c.isOwner ? 'OWNER' : c.isGroup ? 'GRUP' : 'CHAT';
+        return `
+          <button type="button" class="wa-live-chat-item${isActive ? ' active' : ''}" data-jid="${esc(c.jid)}" data-name="${esc(c.name || c.jid)}">
+            <div class="wa-live-chat-name">
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c.name || c.jid)}</span>
+              <span class="wa-live-chat-badge">${badge}</span>
+            </div>
+            <div class="wa-live-chat-preview">${esc(c.lastMessage || c.jid)}</div>
+          </button>
+        `;
+      })
+      .join('');
+
+    chatListEl.querySelectorAll('.wa-live-chat-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeJid = btn.getAttribute('data-jid') || '';
+        targetTitleEl.textContent = btn.getAttribute('data-name') || activeJid;
+        targetJidEl.textContent = activeJid;
+        if (customTargetInput) customTargetInput.value = '';
+        openChatRoom();
+        renderChatList();
+        loadMessages(true);
+      });
+    });
+  }
+
+  function renderMessageBubble(msg) {
+    const side = msg.fromMe ? 'out' : 'in';
+    const timeStr = msg.ts
+      ? new Date(msg.ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+      : '';
+    const viaLabel = msg.via === 'web-preview' ? 'Preview Web' : msg.via === 'sandbox' ? 'Sandbox' : 'WhatsApp';
+
+    let mediaHtml = '';
+    if ((msg.type === 'image' || msg.type === 'sticker') && (msg.media?.dataUrl || msg.media?.url)) {
+      mediaHtml = `<img class="wa-test-media-img" src="${esc(msg.media.dataUrl || msg.media.url)}" alt="Media WA" />`;
+    } else if (msg.type === 'audio' && (msg.media?.dataUrl || msg.media?.url)) {
+      mediaHtml = `<audio class="wa-test-media-audio" controls preload="metadata" src="${esc(msg.media.dataUrl || msg.media.url)}"></audio>`;
+    } else if (msg.type === 'audio' && msg.media?.kind === 'too_large') {
+      const mb = msg.media.size ? `${(msg.media.size / (1024 * 1024)).toFixed(1)} MB` : 'besar';
+      mediaHtml = `<div class="wa-test-bubble-text" style="opacity:0.8;">Audio (${esc(mb)}) melebihi batas preview web.</div>`;
+    } else if (msg.type === 'video' && (msg.media?.dataUrl || msg.media?.url)) {
+      mediaHtml = `<video class="wa-test-media-video" controls playsinline src="${esc(msg.media.dataUrl || msg.media.url)}"></video>`;
+    } else if (msg.type === 'document') {
+      const dl = msg.media?.dataUrl
+        ? `<a href="${esc(msg.media.dataUrl)}" download="${esc(msg.fileName || 'file')}" class="btn btn-ghost btn-sm" style="margin-top:6px;">Unduh ${esc(msg.fileName || 'File')}</a>`
+        : '';
+      mediaHtml = `<div>Dokumen: <strong>${esc(msg.fileName || 'file')}</strong></div>${dl}`;
+    }
+
+    const textRaw = msg.type === 'react'
+      ? `Reaksi: ${msg.emoji || ''}`
+      : msg.text || msg.caption || '';
+    const textHtml = textRaw ? `<div class="wa-test-bubble-text">${formatWaText(textRaw)}</div>` : '';
+
+    const btns = Array.isArray(msg.buttons) && msg.buttons.length
+      ? `<div class="wa-test-buttons">${msg.buttons
+          .map((b) => {
+            const label = typeof b === 'string' ? b : b.label || b.id || '';
+            const id = typeof b === 'string' ? b : b.id || b.label || '';
+            return `<button type="button" class="wa-msg-btn-pill" data-btn-cmd="${esc(id)}">${esc(label)}</button>`;
+          })
+          .join('')}</div>`
+      : '';
+
+    return `
+      <div class="wa-msg-row ${side}">
+        <div class="wa-msg-bubble">
+          <div class="wa-msg-sender">${esc(msg.senderName || (msg.fromMe ? 'Bot' : 'User'))}</div>
+          ${mediaHtml}
+          ${textHtml}
+          ${btns}
+          <div class="wa-msg-meta"><span>${esc(viaLabel)}</span><span>${esc(timeStr)}</span></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderMessagesList(msgs, scrollBottom = false) {
+    if (!msgs.length) {
+      messagesEl.innerHTML = '<div style="font-size:0.82rem;color:var(--text-muted);">Belum ada pesan di chat ini. Ketik pesan atau perintah di bawah untuk mulai.</div>';
+      return;
+    }
+    const wasNearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 90;
+    messagesEl.innerHTML = msgs.map(renderMessageBubble).join('');
+    messagesEl.querySelectorAll('.wa-msg-btn-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.getAttribute('data-btn-cmd') || '';
+        if (val) {
+          cmdInput.value = val;
+          form.dispatchEvent(new Event('submit', { cancelable: true }));
+        }
+      });
+    });
+    if (scrollBottom || wasNearBottom) {
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+  }
+
+  async function loadMessages(scrollBottom = false) {
+    if (!document.body.contains(messagesEl)) {
+      if (pollTimer) clearInterval(pollTimer);
+      return;
+    }
+    if (!liveConnected) {
+      renderMessagesList(localFallbackMsgs, scrollBottom);
+      return;
+    }
+    try {
+      const target = (customTargetInput?.value || '').trim() || activeJid;
+      const qs = target ? `?jid=${encodeURIComponent(target)}` : '';
+      const res = await fetch(`/api/admin/wa-live/messages${qs}`, {
+        headers: authHeaders(),
+      }).then((r) => r.json());
+      if (res?.success) {
+        if (!activeJid && res.jid) activeJid = res.jid;
+        renderMessagesList(Array.isArray(res.messages) ? res.messages : [], scrollBottom);
+      }
+    } catch {}
+  }
+
+  async function loadLiveStatusAndChats() {
+    try {
+      const st = await fetch('/api/admin/wa-live/status', { headers: authHeaders() }).then((r) => r.json());
+      liveConnected = Boolean(st?.success && st.liveConnected);
+
+      if (liveConnected) {
+        statusPill.className = 'wa-live-status-pill online';
+        statusPill.innerHTML = '<span class="wa-live-dot"></span>Online • Bot Asli';
+        bannerEl.classList.add('hidden');
+        botPrefix = st.prefix || botPrefix;
+        metaEl.textContent = `${st.botName || 'Valen-AI'} (+${st.botNumber || '-'}) • Prefix: "${botPrefix}" • ${st.totalPlugins || allPlugins.length} plugin`;
+        if (!activeJid && st.ownerJid) {
+          activeJid = st.ownerJid;
+          targetTitleEl.textContent = 'Owner (WhatsApp)';
+          targetJidEl.textContent = activeJid;
+        }
+
+        const chatsRes = await fetch('/api/admin/wa-live/chats', { headers: authHeaders() }).then((r) => r.json());
+        if (chatsRes?.success && Array.isArray(chatsRes.chats)) {
+          allChats = chatsRes.chats;
+          renderChatList();
+        }
+        await loadMessages(true);
+      } else {
+        statusPill.className = 'wa-live-status-pill offline';
+        statusPill.innerHTML = '<span class="wa-live-dot"></span>Mode Sandbox';
+        bannerEl.classList.remove('hidden');
+        bannerEl.textContent = st?.bridgeOffline
+          ? 'Live Bridge di bot utama (utama.valen) belum aktif. Restart bot utama sekali dari panel Pterodactyl agar konsol ini terhubung langsung ke WhatsApp asli. Sementara ini perintah tetap berjalan di sandbox.'
+          : `Bot WhatsApp sedang ${st?.connectionState || 'offline'}.`;
+        targetTitleEl.textContent = 'Sandbox Lokal';
+        targetJidEl.textContent = 'Belum terhubung ke socket WA utama';
+        chatListEl.innerHTML = '<div style="padding:12px;font-size:0.8rem;color:var(--text-muted);">Live chat tersedia setelah bot utama di-restart.</div>';
+        renderMessagesList(localFallbackMsgs, true);
+      }
+    } catch {}
+  }
+
+  async function loadPlugins(force = false) {
+    try {
+      const res = await fetch(`/api/admin/wa-test/plugins${force ? '?refresh=1' : ''}`, {
+        headers: authHeaders(),
+      }).then((r) => r.json());
+      if (!res?.success) return;
+      botPrefix = res.prefix || botPrefix;
+      allPlugins = Array.isArray(res.plugins) ? res.plugins : [];
+      cmdInput.placeholder = `Ketik pesan WA atau perintah (contoh: ${botPrefix}menu)`;
+      const cats = Array.from(new Set(allPlugins.map((p) => p.kategori || 'Lainnya'))).sort();
+      const prevCat = catEl.value;
+      catEl.innerHTML = '<option value="ALL">Semua Kategori</option>' + cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+      if (cats.includes(prevCat)) catEl.value = prevCat;
+      renderChips();
+    } catch {}
+  }
+
+  filterEl.addEventListener('input', renderChips);
+  catEl.addEventListener('change', renderChips);
+  chatSearchInput?.addEventListener('input', renderChatList);
+  backBtn?.addEventListener('click', () => openChatListView(true));
+  openCustomBtn?.addEventListener('click', () => {
+    const val = (customTargetInput?.value || '').trim();
+    if (!val) {
+      showToast('Masukkan nomor atau JID target terlebih dahulu.');
+      return;
+    }
+    targetTitleEl.textContent = 'Target Kustom';
+    targetJidEl.textContent = val;
+    openChatRoom();
+    loadMessages(true);
+  });
+  customTargetInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      openCustomBtn?.click();
+    }
+  });
+  customTargetInput?.addEventListener('input', () => {
+    const val = customTargetInput.value.trim();
+    if (val) {
+      targetTitleEl.textContent = 'Target Kustom';
+      targetJidEl.textContent = val;
+    }
+  });
+
+  refreshBtn?.addEventListener('click', () => {
+    loadPlugins(true);
+    loadLiveStatusAndChats();
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const command = cmdInput.value.trim();
+    if (!command) {
+      showToast('Masukkan pesan atau perintah terlebih dahulu.');
+      return;
+    }
+
+    runBtn.disabled = true;
+    cmdInput.value = '';
+    const targetJid = (customTargetInput?.value || '').trim() || activeJid;
+
+    try {
+      if (liveConnected) {
+        const res = await fetch('/api/admin/wa-live/exec', {
+          method: 'POST',
+          headers: authHeaders(true),
+          body: JSON.stringify({
+            command,
+            targetJid,
+            sendToWa: sendRealFlag ? sendRealFlag.checked : true,
+            isOwner: ownerFlag ? ownerFlag.checked : true,
+          }),
+        }).then((r) => r.json());
+
+        if (!res?.success) {
+          showToast(res?.error?.message || 'Gagal mengirim ke bot WA.');
+        }
+        await loadMessages(true);
+        const chatsRes = await fetch('/api/admin/wa-live/chats', { headers: authHeaders() }).then((r) => r.json()).catch(() => null);
+        if (chatsRes?.success && Array.isArray(chatsRes.chats)) {
+          allChats = chatsRes.chats;
+          renderChatList();
+        }
+      } else {
+        localFallbackMsgs.push({
+          fromMe: false,
+          senderName: ownerFlag?.checked ? 'Owner (Sandbox)' : 'User (Sandbox)',
+          ts: Date.now(),
+          via: 'sandbox',
+          type: 'text',
+          text: command,
+        });
+        renderMessagesList(localFallbackMsgs, true);
+
+        const res = await fetch('/api/admin/wa-test/run', {
+          method: 'POST',
+          headers: authHeaders(true),
+          body: JSON.stringify({
+            command,
+            isOwner: ownerFlag ? ownerFlag.checked : true,
+            isGroup: false,
+          }),
+        }).then((r) => r.json());
+
+        if (res?.success && res.result) {
+          const r = res.result;
+          if (r.error) {
+            localFallbackMsgs.push({
+              fromMe: true,
+              senderName: 'Valen-AI (Error)',
+              ts: Date.now(),
+              via: 'sandbox',
+              type: 'text',
+              text: r.error,
+            });
+          } else if (Array.isArray(r.outputs) && r.outputs.length) {
+            for (const o of r.outputs) {
+              localFallbackMsgs.push({
+                fromMe: true,
+                senderName: 'Valen-AI (Sandbox)',
+                ts: Date.now(),
+                via: 'sandbox',
+                ...o,
+              });
+            }
+          }
+        } else {
+          localFallbackMsgs.push({
+            fromMe: true,
+            senderName: 'System',
+            ts: Date.now(),
+            via: 'sandbox',
+            type: 'text',
+            text: res?.error?.message || 'Gagal menjalankan perintah.',
+          });
+        }
+        renderMessagesList(localFallbackMsgs, true);
+      }
+    } catch (err) {
+      showToast(err?.message || 'Koneksi gagal.');
+    } finally {
+      runBtn.disabled = false;
+      cmdInput.focus();
+    }
+  });
+
+  loadPlugins(false);
+  loadLiveStatusAndChats();
+  pollTimer = setInterval(() => {
+    if (!document.body.contains(messagesEl)) {
+      clearInterval(pollTimer);
+      return;
+    }
+    if (liveConnected) loadMessages(false);
+  }, 3000);
+}
+
+async function initAdminSecurityMonitor() {
+  const bodyEl = document.getElementById('adminSecurityBody');
+  const refreshBtn = document.getElementById('secRefreshBtn');
+  if (!bodyEl) return;
+
+  async function loadSec() {
+    try {
+      const res = await fetch('/api/admin/security', {
+        headers: { Authorization: `Bearer ${state.adminToken}` },
+      }).then((r) => r.json());
+      if (!res?.success || !res.security) {
+        bodyEl.textContent = 'Gagal memuat data keamanan.';
+        return;
+      }
+      const { stats: s, activeBans, recentEvents } = res.security;
+      const bansHtml = activeBans.length
+        ? activeBans
+            .map(
+              (b) => `
+            <div class="sec-event-item">
+              <div>
+                <span class="sec-badge">BANNED</span>
+                <strong style="margin-left:6px;color:#fff;">${esc(b.ip)}</strong>
+                <span style="margin-left:6px;color:var(--text-muted);">${esc(b.reason)} (${b.remainingSec}s)</span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm sec-unban-btn" data-ip="${esc(b.ip)}">Unban</button>
+            </div>`
+            )
+            .join('')
+        : '<div style="font-size:0.82rem;color:var(--text-muted);">Tidak ada IP yang sedang diblokir.</div>';
+
+      const eventsHtml = recentEvents.length
+        ? recentEvents
+            .slice(0, 12)
+            .map(
+              (ev) => `
+            <div class="sec-event-item">
+              <div>
+                <span class="sec-badge">${esc(ev.type)}</span>
+                <strong style="margin-left:6px;color:#fff;">${esc(ev.ip)}</strong>
+                <span style="margin-left:6px;color:var(--text-muted);">${esc(ev.path)} — ${esc(ev.detail)}</span>
+              </div>
+              <span style="font-size:0.74rem;color:var(--text-muted);">${esc(new Date(ev.at).toLocaleTimeString('id-ID'))}</span>
+            </div>`
+            )
+            .join('')
+        : '<div style="font-size:0.82rem;color:var(--text-muted);">Belum ada ancaman/serangan yang diblokir.</div>';
+
+      bodyEl.innerHTML = `
+        <div class="sec-stat-grid">
+          <div class="sec-stat-box"><div class="sec-stat-label">Total Request</div><div class="sec-stat-val">${s.totalRequests}</div></div>
+          <div class="sec-stat-box"><div class="sec-stat-label">Bot Diblokir</div><div class="sec-stat-val">${s.blockedBots}</div></div>
+          <div class="sec-stat-box"><div class="sec-stat-label">Probe Exploit</div><div class="sec-stat-val">${s.blockedProbes}</div></div>
+          <div class="sec-stat-box"><div class="sec-stat-label">Rate-Limit / DDoS</div><div class="sec-stat-val">${s.blockedRateLimits}</div></div>
+          <div class="sec-stat-box"><div class="sec-stat-label">IP Sedang Di-Ban</div><div class="sec-stat-val">${s.activeBansCount}</div></div>
+        </div>
+        <div style="margin-bottom:12px;">
+          <div style="font-weight:700;color:#fff;margin-bottom:6px;font-size:0.82rem;text-transform:uppercase;">IP Terblokir Aktif</div>
+          <div class="sec-event-list">${bansHtml}</div>
+        </div>
+        <div>
+          <div style="font-weight:700;color:#fff;margin-bottom:6px;font-size:0.82rem;text-transform:uppercase;">Log Ancaman Terbaru</div>
+          <div class="sec-event-list">${eventsHtml}</div>
+        </div>
+      `;
+
+      bodyEl.querySelectorAll('.sec-unban-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const ip = btn.getAttribute('data-ip');
+          const unbanRes = await fetch('/api/admin/security/unban', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${state.adminToken}`,
+            },
+            body: JSON.stringify({ ip }),
+          }).then((r) => r.json());
+          if (unbanRes?.success) {
+            showToast(`Blokir IP ${ip} dibuka.`);
+            loadSec();
+          }
+        });
+      });
+    } catch {
+      bodyEl.textContent = 'Gagal memuat status keamanan.';
+    }
+  }
+
+  refreshBtn?.addEventListener('click', loadSec);
+  loadSec();
+}
+
+function formatRubyMarkdown(raw) {
+  const src = String(raw || '');
+  const codeBlocks = [];
+  const withPlaceholders = src.replace(/```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = codeBlocks.length;
+    const label = lang ? `<div class="ruby-code-lang">${esc(lang)}</div>` : '';
+    codeBlocks.push(`<div class="ruby-code-wrap">${label}<pre class="ruby-code-block"><code>${esc(code.trimEnd())}</code></pre></div>`);
+    return `@@RUBY_CODE_BLOCK_${idx}@@`;
+  });
+
+  let html = esc(withPlaceholders)
+    .replace(/`([^`\n]+)`/g, '<code class="ruby-inline-code">$1</code>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
+    .replace(/\r?\n/g, '<br>');
+
+  codeBlocks.forEach((block, idx) => {
+    html = html.replace(`@@RUBY_CODE_BLOCK_${idx}@@`, block);
+  });
+  return html;
+}
+
+function formatChatTime(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+async function initAdminRubyChat() {
+  const panel = document.querySelector('.ruby-chat-panel');
+  const box = document.getElementById('rubyChatMessages');
+  const form = document.getElementById('rubyChatForm');
+  const input = document.getElementById('rubyChatInput');
+  const sendBtn = document.getElementById('rubyChatSendBtn');
+  const statusEl = document.getElementById('rubyChatStatus');
+  const expandBtn = document.getElementById('rubyChatExpandBtn');
+  const refreshBtn = document.getElementById('rubyChatRefreshBtn');
+  const resetBtn = document.getElementById('rubyChatResetBtn');
+  const effortEl = document.getElementById('rubyChatEffort');
+  const attachBtn = document.getElementById('rubyChatAttachBtn');
+  const fileInput = document.getElementById('rubyChatFileInput');
+  const previewWrap = document.getElementById('rubyChatImgPreviewWrap');
+  const previewImg = document.getElementById('rubyChatImgPreview');
+  const removeImgBtn = document.getElementById('rubyChatRemoveImgBtn');
+
+  if (!box || !form || !input) return;
+
+  const resizeInput = () => {
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 150)}px`;
+  };
+
+  const expandIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Penuh</span>';
+  const collapseIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Kecilkan</span>';
+
+  expandBtn?.addEventListener('click', () => {
+    if (!panel) return;
+    const isFs = panel.classList.toggle('is-fullscreen');
+    document.body.classList.toggle('ruby-chat-fs-open', isFs);
+    expandBtn.innerHTML = isFs ? collapseIconSvg : expandIconSvg;
+    box.scrollTop = box.scrollHeight;
+  });
+
+  input.addEventListener('input', resizeInput);
+
+  let pendingImageDataUrl = '';
+  let sending = false;
+  let pollTimer = null;
+
+  const stopPolling = () => {
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  };
+
+  const setBusyUi = (busy, startedAt = 0) => {
+    sending = Boolean(busy);
+    sendBtn.disabled = sending;
+    input.disabled = sending;
+    if (statusEl) {
+      if (sending) {
+        const secs = startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0;
+        statusEl.textContent = `MECHA PROCESSING • Ruby sedang berpikir... (${secs}s)`;
+      } else {
+        statusEl.textContent = 'Terhubung ke sistem inti Ruby (agy) • Siap melayani Komandan tercinta';
+      }
+    }
+  };
+
+  const setPendingImage = (dataUrl) => {
+    pendingImageDataUrl = dataUrl || '';
+    if (pendingImageDataUrl) {
+      previewImg.src = pendingImageDataUrl;
+      previewWrap.classList.remove('hidden');
+    } else {
+      previewImg.src = '';
+      previewWrap.classList.add('hidden');
+      if (fileInput) fileInput.value = '';
+    }
+  };
+
+  const renderMessages = (messages = [], activeJob = null, lastError = null) => {
+    const hasPending = Boolean(activeJob && activeJob.status === 'processing');
+    if (!messages.length && !hasPending && !lastError) {
+      box.innerHTML = `
+        <div class="ruby-chat-empty">
+          <strong>Kyaa~ Halo Komandan tercinta! 💖</strong><br>
+          Sabit mecha Ruby sudah standby di Panel Admin VaNime nih~ Mau tanya-tanya, suruh cek server, edit kode, atau ngobrol manja sama Ruby? Ketik aja di bawah ya, Sayangku~ ✨
+        </div>
+      `;
+      return;
+    }
+
+    const itemsHtml = messages
+      .map(
+        (m) => `
+          <div class="ruby-msg-row is-user">
+            <div class="ruby-msg-bubble is-user">
+              <div class="ruby-msg-meta"><span>Owner</span><span>${esc(formatChatTime(m.ts))}</span></div>
+              <div class="ruby-msg-text">${esc(m.u).replace(/\r?\n/g, '<br>')}</div>
+            </div>
+          </div>
+          <div class="ruby-msg-row is-ruby">
+            <div class="ruby-msg-bubble is-ruby">
+              <div class="ruby-msg-meta"><span>Ruby Mecha Maiden</span><span>${esc(formatChatTime(m.ts))}</span></div>
+              <div class="ruby-msg-text">${formatRubyMarkdown(m.fullReply || m.a)}</div>
+            </div>
+          </div>
+        `
+      )
+      .join('');
+
+    let pendingHtml = '';
+    if (hasPending) {
+      const elapsedSec = Math.max(0, Math.floor((Date.now() - (activeJob.startedAt || Date.now())) / 1000));
+      pendingHtml = `
+        <div class="ruby-msg-row is-user">
+          <div class="ruby-msg-bubble is-user">
+            <div class="ruby-msg-meta"><span>Owner</span><span>Baru saja</span></div>
+            <div class="ruby-msg-text">${esc(activeJob.u || '').replace(/\r?\n/g, '<br>')}</div>
+          </div>
+        </div>
+        <div class="ruby-msg-row is-ruby">
+          <div class="ruby-msg-bubble is-ruby is-thinking">
+            <div class="ruby-msg-meta"><span>Ruby Mecha Maiden</span><span>Sedang memproses (${elapsedSec}d)...</span></div>
+            <div class="ruby-msg-text">Ehehe~ Tunggu sebentar ya sayang, sabit mecha Ruby lagi merakit jawaban buat Mas... ⚡💖</div>
+          </div>
+        </div>
+      `;
+    } else if (lastError?.message) {
+      pendingHtml = `
+        <div class="ruby-msg-row is-user">
+          <div class="ruby-msg-bubble is-user">
+            <div class="ruby-msg-meta"><span>Owner</span><span>${esc(formatChatTime(lastError.ts))}</span></div>
+            <div class="ruby-msg-text">${esc(lastError.u || '').replace(/\r?\n/g, '<br>')}</div>
+          </div>
+        </div>
+        <div class="ruby-msg-row is-ruby">
+          <div class="ruby-msg-bubble is-ruby">
+            <div class="ruby-msg-meta"><span>Ruby Mecha Maiden</span><span>Gagal memproses</span></div>
+            <div class="ruby-msg-text">Uhh maaf ya sayangku 🥺 Proses sempat terganggu: <code>${esc(lastError.message)}</code></div>
+          </div>
+        </div>
+      `;
+    }
+
+    box.innerHTML = itemsHtml + pendingHtml;
+    box.scrollTop = box.scrollHeight;
+  };
+
+  const schedulePoll = (delayMs = 2000) => {
+    stopPolling();
+    pollTimer = setTimeout(async () => {
+      if (!document.body.contains(box)) {
+        stopPolling();
+        return;
+      }
+      await loadHistory(true);
+    }, delayMs);
+  };
+
+  const loadHistory = async (fromPoll = false) => {
+    try {
+      const response = await fetch('/api/admin/ruby-chat', {
+        headers: { Authorization: `Bearer ${state.adminToken}` },
+      });
+      const res = await response.json().catch(() => null);
+      if (response.status === 401) {
+        stopPolling();
+        setBusyUi(false);
+        box.innerHTML = `<div class="ruby-chat-empty">Sesi Admin berakhir. Silakan login ulang ya sayang~</div>`;
+        return;
+      }
+      if (res?.success) {
+        const isBusy = Boolean(res.busy);
+        setBusyUi(isBusy, res.activeJob?.startedAt || 0);
+        renderMessages(res.messages || [], res.activeJob || null, res.lastError || null);
+        if (isBusy) {
+          schedulePoll(2500);
+        } else {
+          stopPolling();
+          if (fromPoll && !res.lastError) {
+            input.focus();
+          }
+        }
+      } else if (fromPoll) {
+        if (statusEl) {
+          statusEl.textContent = `Menunggu koneksi ulang... (${res?.error?.message || `HTTP ${response.status}`})`;
+        }
+        schedulePoll(3500);
+      } else {
+        box.innerHTML = `<div class="ruby-chat-empty">Gagal memuat riwayat: ${esc(res?.error?.message || `HTTP ${response.status}`)}</div>`;
+      }
+    } catch (err) {
+      if (!fromPoll) {
+        box.innerHTML = `<div class="ruby-chat-empty">Gagal memuat riwayat: ${esc(err.message)}</div>`;
+      } else {
+        schedulePoll(3500);
+      }
+    }
+  };
+
+  refreshBtn?.addEventListener('click', () => {
+    loadHistory(false);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && document.body.contains(box) && sending) {
+      loadHistory(true);
+    }
+  });
+
+  attachBtn?.addEventListener('click', () => fileInput?.click());
+  removeImgBtn?.addEventListener('click', () => setPendingImage(''));
+
+  fileInput?.addEventListener('change', () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      showToast('Ukuran gambar maksimal 8 MB ya sayang~');
+      fileInput.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setPendingImage(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  });
+
+  input.addEventListener('paste', (e) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgItem = items.find((it) => it.type.startsWith('image/'));
+    if (!imgItem) return;
+    const file = imgItem.getAsFile();
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setPendingImage(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  resetBtn?.addEventListener('click', async () => {
+    if (sending) return;
+    const res = await fetch('/api/admin/ruby-chat', {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${state.adminToken}` },
+    }).then((r) => r.json());
+    if (res?.success) {
+      renderMessages([]);
+      showToast('Riwayat chat Ruby direset!');
+    }
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (sending) return;
+    const text = input.value.trim();
+    const imageDataUrl = pendingImageDataUrl;
+    if (!text && !imageDataUrl) return;
+
+    const optimisticJob = {
+      u: `${imageDataUrl ? '[Mengirim gambar] ' : ''}${text || 'Lihat gambar ini'}`,
+      startedAt: Date.now(),
+      status: 'processing',
+    };
+
+    setBusyUi(true, optimisticJob.startedAt);
+    const prevHtml = box.innerHTML;
+    const optimisticUser = `
+      <div class="ruby-msg-row is-user">
+        <div class="ruby-msg-bubble is-user">
+          <div class="ruby-msg-meta"><span>Owner</span><span>Baru saja</span></div>
+          <div class="ruby-msg-text">${esc(optimisticJob.u).replace(/\r?\n/g, '<br>')}</div>
+        </div>
+      </div>
+      <div class="ruby-msg-row is-ruby">
+        <div class="ruby-msg-bubble is-ruby is-thinking">
+          <div class="ruby-msg-meta"><span>Ruby Mecha Maiden</span><span>Sedang memproses...</span></div>
+          <div class="ruby-msg-text">Ehehe~ Tunggu sebentar ya sayang, sabit mecha Ruby lagi merakit jawaban buat Mas... ⚡💖</div>
+        </div>
+      </div>
+    `;
+    if (box.querySelector('.ruby-chat-empty')) {
+      box.innerHTML = optimisticUser;
+    } else {
+      box.insertAdjacentHTML('beforeend', optimisticUser);
+    }
+    box.scrollTop = box.scrollHeight;
+
+    input.value = '';
+    resizeInput();
+    setPendingImage('');
+
+    try {
+      const res = await fetch('/api/admin/ruby-chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${state.adminToken}`,
+        },
+        body: JSON.stringify({
+          text,
+          imageDataUrl,
+          effort: effortEl?.value || 'medium',
+        }),
+      }).then((r) => r.json());
+
+      if (!res?.success) {
+        throw new Error(res?.error?.message || 'Gagal mengirim pesan.');
+      }
+
+      if (res.busy) {
+        setBusyUi(true, res.activeJob?.startedAt || optimisticJob.startedAt);
+        renderMessages(res.messages || [], res.activeJob || optimisticJob, null);
+        schedulePoll(1500);
+      } else {
+        setBusyUi(false);
+        renderMessages(res.messages || []);
+        input.focus();
+      }
+    } catch (err) {
+      stopPolling();
+      setBusyUi(false);
+      box.innerHTML = prevHtml;
+      input.value = text;
+      resizeInput();
+      if (imageDataUrl) setPendingImage(imageDataUrl);
+      showToast(err.message || 'Gagal kirim pesan ke Ruby');
+    }
+  });
+
+  await loadHistory();
 }
 
 // ==================== SPOTIFY MUSIC PLAYER ====================
@@ -1787,8 +3688,13 @@ const musicState = {
   isSearching: false,
   repeatMode: false,
   shuffleMode: false,
-  activeListTab: 'results', // 'results' | 'favorites' | 'recent'
+  activeListTab: 'results', // 'results' | 'favorites' | 'recent' | 'lyrics'
   error: '',
+  lyricsTrackId: null,
+  lyricsLoading: false,
+  lyricsData: null,
+  lyricsError: '',
+  activeLyricIdx: -1,
 };
 
 const musicAudio = new Audio();
@@ -1901,6 +3807,225 @@ function renderMiniMusicBar() {
   document.getElementById('miniNextBtn')?.addEventListener('click', playNextMusic);
 }
 
+function findActiveLyricIndex(lines, currentTime) {
+  if (!Array.isArray(lines) || !lines.length) return -1;
+  const t = Number(currentTime) || 0;
+  let active = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].time <= t + 0.15) active = i;
+    else break;
+  }
+  return active;
+}
+
+let lyricsScrollRaf = 0;
+
+function smoothScrollLyricsTo(box, targetTop, duration = 480) {
+  if (!box) return;
+  if (lyricsScrollRaf) {
+    cancelAnimationFrame(lyricsScrollRaf);
+    lyricsScrollRaf = 0;
+  }
+  const maxTop = Math.max(0, box.scrollHeight - box.clientHeight);
+  const clampedTarget = Math.max(0, Math.min(maxTop, targetTop));
+  const startTop = box.scrollTop;
+  const delta = clampedTarget - startTop;
+  if (Math.abs(delta) < 1) {
+    box.scrollTop = clampedTarget;
+    return;
+  }
+  const startTime = performance.now();
+  const step = (now) => {
+    const elapsed = now - startTime;
+    const progress = Math.min(1, elapsed / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    box.scrollTop = startTop + delta * eased;
+    if (progress < 1) {
+      lyricsScrollRaf = requestAnimationFrame(step);
+    } else {
+      lyricsScrollRaf = 0;
+    }
+  };
+  lyricsScrollRaf = requestAnimationFrame(step);
+}
+
+function updateLiveLyricStage(previewEl, focusIdx, instant = false) {
+  const stageEl = previewEl?.querySelector('.live-lyric-stage');
+  const trackEl = previewEl?.querySelector('.live-lyric-track');
+  if (!stageEl || !trackEl) return;
+
+  const items = trackEl.querySelectorAll('.live-lyric-line');
+  items.forEach((node) => {
+    const idx = Number(node.dataset.liveIdx);
+    node.classList.toggle('is-active', idx === focusIdx);
+    node.classList.toggle('is-past', idx < focusIdx);
+    node.classList.toggle('is-next', idx === focusIdx + 1);
+  });
+
+  const activeNode = trackEl.querySelector(`.live-lyric-line[data-live-idx="${focusIdx}"]`);
+  if (!activeNode) return;
+
+  const applyTransform = () => {
+    const stageH = stageEl.clientHeight || 124;
+    const targetY = Math.max(0, activeNode.offsetTop - stageH / 2 + activeNode.offsetHeight / 2);
+    if (instant) {
+      const prevTransition = trackEl.style.transition;
+      trackEl.style.transition = 'none';
+      trackEl.style.transform = `translate3d(0, -${targetY}px, 0)`;
+      void trackEl.offsetHeight;
+      trackEl.style.transition = prevTransition;
+    } else {
+      trackEl.style.transform = `translate3d(0, -${targetY}px, 0)`;
+    }
+  };
+
+  if (stageEl.clientHeight === 0) {
+    requestAnimationFrame(applyTransform);
+  } else {
+    applyTransform();
+  }
+}
+
+function syncLyricsHighlight(currentTime, forceScroll = false) {
+  const data = musicState.lyricsData;
+  const lines = data?.synced ? data.lines : [];
+  const nextIdx = findActiveLyricIndex(lines, currentTime);
+
+  const previewEl = document.getElementById('musicLiveLyricText');
+  if (previewEl) {
+    const trackKey = musicState.lyricsTrackId || '';
+    const modeKey = musicState.lyricsLoading
+      ? 'loading'
+      : lines.length
+        ? `synced:${lines.length}`
+        : data?.instrumental
+          ? 'inst'
+          : data?.plainLyrics
+            ? 'plain'
+            : data && !data.found
+              ? 'notfound'
+              : 'idle';
+    const baseKey = `${trackKey}|${modeKey}`;
+    const isNewStage = previewEl.dataset.lyricBaseKey !== baseKey;
+
+    if (isNewStage) {
+      previewEl.dataset.lyricBaseKey = baseKey;
+      previewEl.dataset.lyricIdx = '';
+      if (musicState.lyricsLoading) {
+        previewEl.innerHTML = `<div class="live-lyric-status">Mencari lirik lagu...</div>`;
+      } else if (lines.length) {
+        previewEl.innerHTML = `
+          <div class="live-lyric-stage">
+            <div class="live-lyric-track">
+              ${lines
+                .map(
+                  (line, i) =>
+                    `<div class="live-lyric-line" data-live-idx="${i}">${esc(line.text || '♪')}</div>`
+                )
+                .join('')}
+            </div>
+          </div>
+        `;
+      } else if (data?.instrumental) {
+        previewEl.innerHTML = `<div class="live-lyric-status">Lagu instrumental (tanpa vokal)</div>`;
+      } else if (data?.plainLyrics) {
+        const snippet = data.plainLyrics
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .slice(0, 3)
+          .map((l) => `<div class="live-lyric-main plain">${esc(l)}</div>`)
+          .join('');
+        previewEl.innerHTML = snippet || `<div class="live-lyric-status">Lirik teks tersedia — ketuk untuk lihat</div>`;
+      } else if (data && !data.found) {
+        previewEl.innerHTML = `<div class="live-lyric-status">Lirik tidak ditemukan untuk lagu ini</div>`;
+      } else {
+        previewEl.innerHTML = `<div class="live-lyric-status">Ketuk untuk lihat lirik lagu</div>`;
+      }
+    }
+
+    if (lines.length) {
+      const focusIdx = nextIdx >= 0 ? nextIdx : 0;
+      if (isNewStage || previewEl.dataset.lyricIdx !== String(focusIdx)) {
+        previewEl.dataset.lyricIdx = String(focusIdx);
+        updateLiveLyricStage(previewEl, focusIdx, isNewStage);
+      }
+    }
+  }
+
+  const idxChanged = nextIdx !== musicState.activeLyricIdx;
+  musicState.activeLyricIdx = nextIdx;
+  if (!idxChanged && !forceScroll) return;
+
+  if (musicState.activeListTab !== 'lyrics') return;
+  const box = document.getElementById('musicLyricsScroll');
+  if (!box) return;
+
+  box.querySelectorAll('.music-lyric-line').forEach((node) => {
+    const idx = Number(node.dataset.lrcIdx);
+    node.classList.toggle('active', idx === nextIdx);
+    node.classList.toggle('past', nextIdx >= 0 && idx < nextIdx);
+  });
+
+  if (nextIdx >= 0) {
+    const target = box.querySelector(`.music-lyric-line[data-lrc-idx="${nextIdx}"]`);
+    if (target) {
+      const boxRect = box.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      const targetTop = box.scrollTop + (targetRect.top - boxRect.top) - box.clientHeight / 2 + target.clientHeight / 2;
+      if (forceScroll) {
+        box.scrollTop = Math.max(0, targetTop);
+      } else {
+        smoothScrollLyricsTo(box, targetTop, 480);
+      }
+    }
+  }
+}
+
+async function loadTrackLyrics(track, force = false) {
+  if (!track?.name) return;
+  const trackKey = track.id || `${track.artistsText || ''}::${track.name}`;
+  if (!force && musicState.lyricsTrackId === trackKey && (musicState.lyricsLoading || musicState.lyricsData)) {
+    return;
+  }
+
+  musicState.lyricsTrackId = trackKey;
+  musicState.lyricsLoading = true;
+  musicState.lyricsData = null;
+  musicState.lyricsError = '';
+  musicState.activeLyricIdx = -1;
+  if (state.tab === 'music') {
+    syncLyricsHighlight(musicAudio.currentTime || 0);
+    if (musicState.activeListTab === 'lyrics') renderMusicView();
+  }
+
+  try {
+    const params = new URLSearchParams({
+      title: track.name || '',
+      artist: track.artistsText || '',
+      album: track.album || '',
+      durationMs: String(track.durationMs || 0),
+    });
+    const res = await fetch(`/api/music/lyrics?${params.toString()}`).then((r) => r.json());
+    if (musicState.lyricsTrackId !== trackKey) return;
+    if (!res?.success) {
+      throw new Error(res?.error?.message || 'Gagal memuat lirik.');
+    }
+    musicState.lyricsData = res;
+  } catch (err) {
+    if (musicState.lyricsTrackId !== trackKey) return;
+    musicState.lyricsError = err?.message || 'Gagal mengambil lirik lagu.';
+  } finally {
+    if (musicState.lyricsTrackId === trackKey) {
+      musicState.lyricsLoading = false;
+      syncLyricsHighlight(musicAudio.currentTime || 0);
+      if (state.tab === 'music' && musicState.activeListTab === 'lyrics') {
+        renderMusicView();
+      }
+    }
+  }
+}
+
 function updateMusicProgressUi() {
   const cur = musicAudio.currentTime || 0;
   const dur = Number.isFinite(musicAudio.duration) ? musicAudio.duration : 0;
@@ -1915,6 +4040,7 @@ function updateMusicProgressUi() {
     rangeEl.value = String(pct);
     rangeEl.style.setProperty('--seek-pct', `${pct}%`);
   }
+  syncLyricsHighlight(cur);
 }
 
 musicAudio.addEventListener('timeupdate', updateMusicProgressUi);
@@ -1964,6 +4090,7 @@ async function playMusicTrack(track, queueList = null, index = -1) {
   musicState.isLoadingAudio = true;
   musicState.isPlaying = false;
   pushMusicRecent(track);
+  loadTrackLyrics(track);
 
   if (state.tab === 'music') renderMusicView();
   renderMiniMusicBar();
@@ -2055,6 +4182,72 @@ function renderMusicSkeleton() {
       <div class="skeleton-block music-skel-btn"></div>
     </div>
   `).join('');
+}
+
+function renderMusicLyricsPanel(track) {
+  if (!track) {
+    return `<div class="empty-state">Putar lagu terlebih dahulu untuk melihat liriknya.</div>`;
+  }
+  if (musicState.lyricsLoading) {
+    return `
+      <div class="music-lyrics-loading">
+        <div class="skeleton-block skeleton-line"></div>
+        <div class="skeleton-block skeleton-line"></div>
+        <div class="skeleton-block skeleton-line short"></div>
+        <div class="skeleton-block skeleton-line"></div>
+        <div class="skeleton-block skeleton-line short"></div>
+      </div>
+    `;
+  }
+  if (musicState.lyricsError) {
+    return `
+      <div class="empty-state">
+        <p>${esc(musicState.lyricsError)}</p>
+        <button type="button" class="btn btn-primary btn-sm" id="musicReloadLyricsBtn" style="margin-top:10px;">Coba Lagi</button>
+      </div>
+    `;
+  }
+  const data = musicState.lyricsData;
+  if (!data || !data.found) {
+    return `
+      <div class="empty-state">
+        <p>Lirik untuk <strong>${esc(track.name)}</strong> belum ditemukan di database lirik.</p>
+        <button type="button" class="btn btn-ghost btn-sm" id="musicReloadLyricsBtn" style="margin-top:10px;">Cari Ulang Lirik</button>
+      </div>
+    `;
+  }
+  if (data.instrumental) {
+    return `<div class="empty-state">Lagu ini adalah versi instrumental (tanpa lirik vokal).</div>`;
+  }
+
+  const curTime = musicAudio.currentTime || 0;
+  const activeIdx = data.synced ? findActiveLyricIndex(data.lines, curTime) : -1;
+  musicState.activeLyricIdx = activeIdx;
+
+  return `
+    <div class="music-lyrics-panel">
+      <div class="music-lyrics-meta">
+        <span class="music-lyrics-badge ${data.synced ? 'synced' : ''}">${data.synced ? 'SYNCED LRC' : 'LIRIK TEKS'}</span>
+        <span class="music-lyrics-track">${esc(track.name)} &mdash; ${esc(track.artistsText || '-')}</span>
+      </div>
+      <div class="music-lyrics-scroll" id="musicLyricsScroll">
+        ${
+          data.synced
+            ? data.lines
+                .map(
+                  (line, i) => `
+                  <button type="button" class="music-lyric-line ${i === activeIdx ? 'active' : ''}" data-lrc-idx="${i}" data-lrc-time="${line.time}">
+                    <span class="lrc-time">${formatAudioTime(line.time)}</span>
+                    <span class="lrc-text">${esc(line.text)}</span>
+                  </button>
+                `
+                )
+                .join('')
+            : `<div class="music-plain-lyrics">${esc(data.plainLyrics).replace(/\n/g, '<br />')}</div>`
+        }
+      </div>
+    </div>
+  `;
 }
 
 function renderMusicView() {
@@ -2152,10 +4345,23 @@ function renderMusicView() {
                   ${isMusicFav(t.id) ? ICONS.heartFilled : ICONS.heartOutline}
                   <span>${isMusicFav(t.id) ? 'Favorit' : 'Simpan'}</span>
                 </button>
+                <button type="button" class="btn btn-ghost btn-sm ${musicState.activeListTab === 'lyrics' ? 'fav-active' : ''}" id="musicOpenLyricsBtn">
+                  <span>Lirik</span>
+                </button>
                 <a class="btn btn-ghost btn-sm" href="${esc(buildStreamUrl(t, true))}" download>
                   ${ICONS.download} <span>Unduh MP3</span>
                 </a>
               </div>
+
+              <button type="button" class="music-live-lyric-bar" id="musicLiveLyricBar" title="Klik untuk buka lirik lengkap">
+                <div class="music-live-lyric-head">
+                  <span class="music-live-lyric-tag">LIRIK</span>
+                  <span class="music-live-lyric-hint">Ketuk untuk lirik penuh &rarr;</span>
+                </div>
+                <div class="music-live-lyric-text" id="musicLiveLyricText">
+                  <div class="live-lyric-status">Mencari lirik lagu...</div>
+                </div>
+              </button>
             </div>
           `
               : `
@@ -2179,40 +4385,45 @@ function renderMusicView() {
             <button type="button" class="music-tab-btn ${musicState.activeListTab === 'recent' ? 'active' : ''}" data-mtab="recent">
               Riwayat (${getMusicRecent().length})
             </button>
+            <button type="button" class="music-tab-btn ${musicState.activeListTab === 'lyrics' ? 'active' : ''}" data-mtab="lyrics">
+              Lirik
+            </button>
           </div>
 
           <div class="music-track-list">
             ${
-              musicState.isSearching
-                ? renderMusicSkeleton()
-                : musicState.error && musicState.activeListTab === 'results'
-                  ? `<div class="empty-state">${esc(musicState.error)}</div>`
-                  : activeList.length === 0
-                    ? `<div class="empty-state">Belum ada lagu di daftar ini.</div>`
-                    : activeList
-                        .map((item, idx) => {
-                          const isCurrent = t?.id === item.id;
-                          return `
-                            <div class="music-track-item ${isCurrent ? 'playing' : ''}" data-track-idx="${idx}">
-                              <div class="music-track-left">
-                                ${item.cover ? `<img class="music-track-cover" src="${esc(item.cover)}" alt="${esc(item.name)}" loading="lazy" />` : `<div class="music-track-cover music-track-ph">${ICONS.music}</div>`}
-                                <div class="music-track-meta">
-                                  <strong>${esc(item.name)}</strong>
-                                  <span>${esc(item.artistsText || '-')}${item.durationText && item.durationText !== '-' ? ` • ${esc(item.durationText)}` : ''}</span>
+              musicState.activeListTab === 'lyrics'
+                ? renderMusicLyricsPanel(t)
+                : musicState.isSearching
+                  ? renderMusicSkeleton()
+                  : musicState.error && musicState.activeListTab === 'results'
+                    ? `<div class="empty-state">${esc(musicState.error)}</div>`
+                    : activeList.length === 0
+                      ? `<div class="empty-state">Belum ada lagu di daftar ini.</div>`
+                      : activeList
+                          .map((item, idx) => {
+                            const isCurrent = t?.id === item.id;
+                            return `
+                              <div class="music-track-item ${isCurrent ? 'playing' : ''}" data-track-idx="${idx}">
+                                <div class="music-track-left">
+                                  ${item.cover ? `<img class="music-track-cover" src="${esc(item.cover)}" alt="${esc(item.name)}" loading="lazy" />` : `<div class="music-track-cover music-track-ph">${ICONS.music}</div>`}
+                                  <div class="music-track-meta">
+                                    <strong>${esc(item.name)}</strong>
+                                    <span>${esc(item.artistsText || '-')}${item.durationText && item.durationText !== '-' ? ` • ${esc(item.durationText)}` : ''}</span>
+                                  </div>
+                                </div>
+                                <div class="music-track-actions">
+                                  <button type="button" class="icon-btn music-fav-btn ${isMusicFav(item.id) ? 'fav-active' : ''}" data-fav-idx="${idx}" title="Favorit">
+                                    ${isMusicFav(item.id) ? ICONS.heartFilled : ICONS.heartOutline}
+                                  </button>
+                                  <button type="button" class="btn btn-primary btn-sm music-play-item" data-play-idx="${idx}">
+                                    ${isCurrent && musicState.isPlaying ? ICONS.pause : ICONS.play}
+                                  </button>
                                 </div>
                               </div>
-                              <div class="music-track-actions">
-                                <button type="button" class="icon-btn music-fav-btn ${isMusicFav(item.id) ? 'fav-active' : ''}" data-fav-idx="${idx}" title="Favorit">
-                                  ${isMusicFav(item.id) ? ICONS.heartFilled : ICONS.heartOutline}
-                                </button>
-                                <button type="button" class="btn btn-primary btn-sm music-play-item" data-play-idx="${idx}">
-                                  ${isCurrent && musicState.isPlaying ? ICONS.pause : ICONS.play}
-                                </button>
-                              </div>
-                            </div>
-                          `;
-                        })
-                        .join('')
+                            `;
+                          })
+                          .join('')
             }
           </div>
         </div>
@@ -2251,6 +4462,35 @@ function renderMusicView() {
     renderMusicView();
   });
   document.getElementById('musicFavNowBtn')?.addEventListener('click', () => toggleMusicFav(t));
+
+  const openLyricsTab = () => {
+    musicState.activeListTab = 'lyrics';
+    if (t && !musicState.lyricsData && !musicState.lyricsLoading) {
+      loadTrackLyrics(t);
+    }
+    renderMusicView();
+    document.querySelector('.music-list-card')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  document.getElementById('musicOpenLyricsBtn')?.addEventListener('click', openLyricsTab);
+  document.getElementById('musicLiveLyricBar')?.addEventListener('click', openLyricsTab);
+  document.getElementById('musicReloadLyricsBtn')?.addEventListener('click', () => {
+    if (t) loadTrackLyrics(t, true);
+  });
+
+  el.musicView.querySelectorAll('.music-lyric-line[data-lrc-time]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetTime = Number(btn.dataset.lrcTime);
+      if (Number.isFinite(targetTime) && targetTime >= 0) {
+        musicAudio.currentTime = targetTime;
+        if (musicAudio.paused) musicAudio.play().catch(() => {});
+        syncLyricsHighlight(targetTime);
+      }
+    });
+  });
+
+  if (t) {
+    syncLyricsHighlight(curTime, true);
+  }
 
   const seekEl = document.getElementById('musicSeekRange');
   if (seekEl) {

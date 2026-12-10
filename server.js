@@ -26,7 +26,35 @@ import {
   searchSpotify,
   fetchSpotifyTrackMeta,
   resolveSpotifyAudio,
+  fetchTrackLyrics,
 } from './spotify.js';
+import {
+  getRubyChatHistory,
+  sendRubyChatMessage,
+  resetRubyChatHistory,
+} from './ruby-chat.js';
+import {
+  getSecurityHeaders,
+  inspectRequestSecurity,
+  getSecuritySnapshot,
+  unbanIp,
+} from './security.js';
+import {
+  listWaPlugins,
+  testWaCommand,
+  getLiveWaStatus,
+  getLiveWaChats,
+  getLiveWaMessages,
+  execLiveWaCommand,
+} from './wa-tester.js';
+import {
+  runAdminScrape,
+  runAiAdminScrape,
+  buildValenPluginCode,
+  saveValenPluginFile,
+  assertSafePublicUrl,
+  DEFAULT_HEADERS,
+} from './scraper.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -53,21 +81,23 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-function sendJson(res, statusCode, payload) {
+function sendJson(res, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
+    ...getSecurityHeaders(false),
+    ...extraHeaders,
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   });
   res.end(body);
 }
 
-async function readJsonBody(req) {
+async function readJsonBody(req, maxBytes = 1024 * 64) {
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > 1024 * 64) {
+    if (total > maxBytes) {
       throw new Error('Payload terlalu besar');
     }
     chunks.push(chunk);
@@ -156,14 +186,20 @@ async function handleApiProxy(req, res, urlObj) {
 }
 
 function handleStatic(res, urlObj) {
-  let reqPath = decodeURIComponent(urlObj.pathname);
+  let reqPath;
+  try {
+    reqPath = decodeURIComponent(urlObj.pathname);
+  } catch {
+    res.writeHead(400, getSecurityHeaders(false));
+    return res.end('Bad Request');
+  }
   if (reqPath === '/') reqPath = '/index.html';
 
   const safePath = path.normalize(reqPath).replace(/^(\.\.[/\\])+/, '');
   let filePath = path.join(PUBLIC_DIR, safePath);
 
   if (!filePath.startsWith(PUBLIC_DIR)) {
-    res.writeHead(403);
+    res.writeHead(403, getSecurityHeaders(false));
     return res.end('Forbidden');
   }
 
@@ -177,10 +213,13 @@ function handleStatic(res, urlObj) {
 
   fs.readFile(filePath, (err, data) => {
     if (err) {
-      res.writeHead(500);
+      res.writeHead(500, getSecurityHeaders(false));
       return res.end('Internal Server Error');
     }
-    res.writeHead(200, { 'Content-Type': contentType });
+    res.writeHead(200, {
+      ...getSecurityHeaders(ext === '.html'),
+      'Content-Type': contentType,
+    });
     res.end(data);
   });
 }
@@ -259,7 +298,26 @@ async function handleStreamProxy(req, res, urlObj) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  let urlObj;
+  try {
+    urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    return sendJson(res, 400, { success: false, error: { code: 'BAD_URL', message: 'URL tidak valid.' } });
+  }
+
+  const guard = inspectRequestSecurity(req, urlObj);
+  if (!guard.allowed) {
+    const extraHeaders = guard.retryAfter ? { 'Retry-After': String(guard.retryAfter) } : {};
+    return sendJson(
+      res,
+      guard.status || 403,
+      {
+        success: false,
+        error: { code: guard.code, message: guard.message },
+      },
+      extraHeaders
+    );
+  }
 
   if (urlObj.pathname === '/api/health') {
     return sendJson(res, 200, {
@@ -412,6 +470,248 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true });
   }
 
+  if (urlObj.pathname === '/api/admin/ruby-chat' && req.method === 'GET') {
+    if (!requireAdmin(req, res)) return;
+    return sendJson(res, 200, { success: true, ...getRubyChatHistory() });
+  }
+
+  if (urlObj.pathname === '/api/admin/ruby-chat' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readJsonBody(req, 12 * 1024 * 1024);
+      const result = await sendRubyChatMessage({
+        text: body.text || '',
+        imageDataUrl: body.imageDataUrl || '',
+        effort: body.effort || 'medium',
+      });
+      return sendJson(res, 200, { success: true, ...result });
+    } catch (err) {
+      const status = String(err?.message || '').includes('masih memproses') ? 409 : 400;
+      return sendJson(res, status, {
+        success: false,
+        error: { message: err?.message || 'Gagal memproses chat Ruby.' },
+      });
+    }
+  }
+
+  if (urlObj.pathname === '/api/admin/ruby-chat' && req.method === 'DELETE') {
+    if (!requireAdmin(req, res)) return;
+    resetRubyChatHistory();
+    return sendJson(res, 200, { success: true });
+  }
+
+  if (urlObj.pathname === '/api/admin/security' && req.method === 'GET') {
+    if (!requireAdmin(req, res)) return;
+    return sendJson(res, 200, { success: true, security: getSecuritySnapshot() });
+  }
+
+  if (urlObj.pathname === '/api/admin/security/unban' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readJsonBody(req);
+      const removed = unbanIp(body.ip);
+      return sendJson(res, 200, { success: true, removed, security: getSecuritySnapshot() });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: { message: err?.message || 'Gagal membuka blokir IP.' } });
+    }
+  }
+
+  if (urlObj.pathname === '/api/admin/wa-test/plugins' && req.method === 'GET') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const force = urlObj.searchParams.get('refresh') === '1';
+      const data = await listWaPlugins(force);
+      return sendJson(res, 200, { success: true, ...data });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: { message: err?.message || 'Gagal memuat daftar plugin WA.' } });
+    }
+  }
+
+  if (urlObj.pathname === '/api/admin/wa-test/run' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readJsonBody(req);
+      const result = await testWaCommand({
+        command: body.command || '',
+        isOwner: body.isOwner !== false,
+        isGroup: Boolean(body.isGroup),
+      });
+      return sendJson(res, 200, { success: true, result });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: { message: err?.message || 'Gagal mengetes fitur bot WA.' } });
+    }
+  }
+
+  if (urlObj.pathname === '/api/admin/wa-live/status' && req.method === 'GET') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const data = await getLiveWaStatus();
+      return sendJson(res, 200, { success: true, ...data });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: { message: err?.message || 'Gagal cek status live bot WA.' } });
+    }
+  }
+
+  if (urlObj.pathname === '/api/admin/wa-live/chats' && req.method === 'GET') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const data = await getLiveWaChats();
+      return sendJson(res, 200, { success: true, ...data });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: { message: err?.message || 'Gagal memuat daftar chat WA.' } });
+    }
+  }
+
+  if (urlObj.pathname === '/api/admin/wa-live/messages' && req.method === 'GET') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const jid = urlObj.searchParams.get('jid') || '';
+      const data = await getLiveWaMessages(jid);
+      return sendJson(res, 200, { success: true, ...data });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: { message: err?.message || 'Gagal memuat pesan WA.' } });
+    }
+  }
+
+  if (urlObj.pathname === '/api/admin/wa-live/exec' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readJsonBody(req);
+      const data = await execLiveWaCommand({
+        command: body.command || '',
+        targetJid: body.targetJid || '',
+        sendToWa: body.sendToWa !== false,
+        isOwner: body.isOwner !== false,
+      });
+      return sendJson(res, 200, { success: true, ...data });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: { message: err?.message || 'Gagal menjalankan perintah ke bot WA.' } });
+    }
+  }
+
+  if (urlObj.pathname === '/api/admin/scrape' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readJsonBody(req);
+      const result = await runAdminScrape({
+        url: body.url || '',
+        method: body.method || 'GET',
+        selector: body.selector || '',
+        attr: body.attr || 'text',
+        instruction: body.instruction || '',
+        crawlAll: Boolean(body.crawlAll),
+        maxPages: body.maxPages || undefined,
+        headers: body.headers || undefined,
+        body: body.body || undefined,
+        timeoutMs: body.timeoutMs || undefined,
+      });
+      return sendJson(res, 200, { success: true, result });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: { message: err?.message || 'Gagal melakukan scrape website.' } });
+    }
+  }
+
+  if (urlObj.pathname === '/api/admin/scrape-ai' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readJsonBody(req);
+      const result = await runAiAdminScrape({
+        url: body.url || '',
+        method: body.method || 'GET',
+        selector: body.selector || '',
+        attr: body.attr || 'text',
+        instruction: body.instruction || '',
+        crawlAll: Boolean(body.crawlAll),
+        maxPages: body.maxPages || undefined,
+        headers: body.headers || undefined,
+        body: body.body || undefined,
+        effort: body.effort || 'medium',
+      });
+      return sendJson(res, 200, { success: true, result });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: { message: err?.message || 'Gagal menjalankan Ruby AI Scraper.' } });
+    }
+  }
+
+  if (urlObj.pathname === '/api/admin/scraper-media' && req.method === 'GET') {
+    const token = extractAdminToken(req) || String(urlObj.searchParams.get('token') || '').trim();
+    if (!isValidAdminToken(token)) {
+      return sendJson(res, 401, {
+        success: false,
+        error: { code: 'UNAUTHORIZED_ADMIN', message: 'Sesi admin tidak valid atau sudah berakhir.' },
+      });
+    }
+    const rawMediaUrl = urlObj.searchParams.get('url') || '';
+    const refererUrl = urlObj.searchParams.get('referer') || '';
+    const isDownload = urlObj.searchParams.get('download') === '1';
+    try {
+      const targetParsed = await assertSafePublicUrl(rawMediaUrl);
+      const reqHeaders = {
+        ...DEFAULT_HEADERS,
+        Referer: refererUrl || `${targetParsed.origin}/`,
+      };
+      if (req.headers.range) {
+        reqHeaders.Range = String(req.headers.range);
+      }
+      const upstream = await fetch(targetParsed.href, {
+        headers: reqHeaders,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(45_000),
+      });
+      if (!upstream.ok && upstream.status !== 206) {
+        return sendJson(res, upstream.status, {
+          success: false,
+          error: { message: `Upstream media error HTTP ${upstream.status}` },
+        });
+      }
+      const ctype = upstream.headers.get('content-type') || 'application/octet-stream';
+      const clen = upstream.headers.get('content-length');
+      const crange = upstream.headers.get('content-range');
+      const outHeaders = {
+        ...getSecurityHeaders(false),
+        'Content-Type': ctype,
+        'Accept-Ranges': upstream.headers.get('accept-ranges') || 'bytes',
+        'Cache-Control': 'private, max-age=300',
+      };
+      if (clen) outHeaders['Content-Length'] = clen;
+      if (crange) outHeaders['Content-Range'] = crange;
+      if (isDownload) {
+        const rawName = decodeURIComponent(path.basename(targetParsed.pathname || '') || 'media').replace(/[^a-zA-Z0-9._-]/g, '_');
+        outHeaders['Content-Disposition'] = `attachment; filename="${rawName || 'media.bin'}"`;
+      }
+      res.writeHead(upstream.status === 206 ? 206 : 200, outHeaders);
+      if (!upstream.body) return res.end();
+      const { Readable } = await import('node:stream');
+      Readable.fromWeb(upstream.body).pipe(res);
+      return;
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: { message: err?.message || 'Gagal mengambil media.' } });
+    }
+  }
+
+  if (urlObj.pathname === '/api/admin/scraper-plugin' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readJsonBody(req);
+      const action = String(body.action || 'preview').toLowerCase();
+      if (action === 'save') {
+        const codeToSave = body.code
+          ? String(body.code)
+          : buildValenPluginCode(body).code;
+        const saved = saveValenPluginFile({
+          folder: body.folder || 'tools',
+          fileName: body.fileName || '',
+          code: codeToSave,
+        });
+        return sendJson(res, 200, { success: true, saved });
+      }
+      const generated = buildValenPluginCode(body);
+      return sendJson(res, 200, { success: true, plugin: generated });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: { message: err?.message || 'Gagal membuat plugin bot.' } });
+    }
+  }
+
   if (urlObj.pathname === '/api/music/search' && req.method === 'GET') {
     const q = urlObj.searchParams.get('q') || '';
     const limit = Math.min(20, Math.max(1, Number(urlObj.searchParams.get('limit')) || 12));
@@ -429,6 +729,25 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { success: true, track });
     } catch (err) {
       return sendJson(res, 400, { success: false, error: { message: err?.message || 'Track tidak valid.' } });
+    }
+  }
+
+  if (urlObj.pathname === '/api/music/lyrics' && req.method === 'GET') {
+    const title = (urlObj.searchParams.get('title') || '').trim();
+    const artist = (urlObj.searchParams.get('artist') || '').trim();
+    const album = (urlObj.searchParams.get('album') || '').trim();
+    const durationMs = Number(urlObj.searchParams.get('durationMs') || 0);
+    if (!title) {
+      return sendJson(res, 400, { success: false, error: { message: 'Parameter title wajib diisi.' } });
+    }
+    try {
+      const lyrics = await fetchTrackLyrics({ title, artist, album, durationMs });
+      return sendJson(res, 200, { success: true, ...lyrics });
+    } catch (err) {
+      return sendJson(res, 502, {
+        success: false,
+        error: { message: err?.message || 'Gagal mengambil lirik lagu.' },
+      });
     }
   }
 
@@ -578,6 +897,12 @@ async function runRubyAutoWatchTick() {
     rubyTickRunning = false;
   }
 }
+
+server.headersTimeout = 15000;
+server.keepAliveTimeout = 10000;
+server.requestTimeout = 120000;
+server.maxHeadersCount = 60;
+server.maxConnections = 400;
 
 server.listen(PORT, HOST, () => {
   console.log(`[RubyAnimeWeb] Server berjalan di http://${HOST}:${PORT}`);
